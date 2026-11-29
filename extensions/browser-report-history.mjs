@@ -223,6 +223,7 @@ function removeImports(values, all = false) {
     importedReports.delete(value);
   }
   renderImports();
+  renderRestorePreview();
   importStatus.textContent = '已移除 ' + values.length + ' 份本地导入记录';
 }
 
@@ -249,8 +250,75 @@ backupImports.addEventListener('click', () => {
   const backup = {schema_version: 1, kind: 'browser-report-import-backup', reports};
   download(JSON.stringify(backup, null, 2) + String.fromCharCode(10), 'application/json;charset=utf-8', 'browser-import-backup.json');
 });
+const preview = document.getElementById('restore-preview');
+const previewItems = document.getElementById('restore-preview-items');
+const previewSummary = document.getElementById('restore-preview-summary');
+const confirmRestore = document.getElementById('confirm-restore');
+let pendingRestore = null;
+
+function closeRestorePreview() {
+  pendingRestore = null;
+  previewItems.replaceChildren();
+  preview.hidden = true;
+  confirmRestore.disabled = true;
+}
+
+function checkedItems() {
+  return Array.from(previewItems.querySelectorAll('input:checked:not(:disabled)'),
+    checkbox => pendingRestore[Number(checkbox.value)]);
+}
+
+function renderRestorePreview() {
+  if (!pendingRestore) return;
+  previewItems.replaceChildren();
+  const seen = new Set(fingerprints.keys());
+  try {
+    for (const entry of readImports()) seen.add(JSON.stringify(entry.report));
+  } catch {
+    // Imports can still be compared in the current page if browser storage is blocked.
+  }
+  let duplicates = 0;
+  for (const [index, entry] of pendingRestore.entries()) {
+    const duplicate = seen.has(entry.fingerprint);
+    seen.add(entry.fingerprint);
+    if (duplicate) duplicates++;
+    const item = document.createElement('li');
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = String(index);
+    checkbox.disabled = duplicate;
+    const description = document.createElement('span');
+    description.textContent = entry.info.path + ' · ' + entry.info.status + (duplicate ? ' · 重复（跳过）' : ' · 可恢复');
+    label.append(checkbox, description);
+    item.append(label);
+    previewItems.append(item);
+  }
+  previewSummary.textContent = (pendingRestore.length - duplicates) + ' 项可恢复，' + duplicates + ' 项重复';
+  confirmRestore.disabled = true;
+  preview.hidden = false;
+}
+
+previewItems.addEventListener('change', () => {
+  confirmRestore.disabled = !checkedItems().length;
+});
+document.getElementById('cancel-restore').addEventListener('click', closeRestorePreview);
+confirmRestore.addEventListener('click', () => {
+  if (!pendingRestore) return;
+  const selected = checkedItems();
+  if (!selected.length) return;
+  const changes = selected.map(addImportedReport);
+  const added = changes.filter(change => !change.duplicate).length;
+  const entries = changes.map(({value}) => importedReports.get(value));
+  const storageStatus = persistImports(entries);
+  closeRestorePreview();
+  renderImports();
+  importStatus.textContent = '已恢复 ' + added + ' 份，跳过重复 ' + (changes.length - added) + ' 份' + storageStatus;
+});
+
 restoreBackup.addEventListener('change', async () => {
   const file = restoreBackup.files[0];
+  closeRestorePreview();
   if (!file) return;
   try {
     const backup = JSON.parse(await file.text());
@@ -258,14 +326,11 @@ restoreBackup.addEventListener('change', async () => {
     if (backup?.kind !== 'browser-report-import-backup' || backup.schema_version !== 1 || !Array.isArray(backup.reports)) {
       throw new Error('需要版本 1 的导入记录备份');
     }
-    const prepared = backup.reports.map(entry => prepareImportedReport(entry?.name, entry?.report));
-    const changes = prepared.map(addImportedReport);
-    const added = changes.filter(change => !change.duplicate).length;
-    const entries = changes.map(({value}) => importedReports.get(value));
-    renderImports();
-    importStatus.textContent = '已恢复 ' + added + ' 份，去重 ' + (changes.length - added) + ' 份' + persistImports(entries);
+    pendingRestore = backup.reports.map(entry => prepareImportedReport(entry?.name, entry?.report));
+    renderRestorePreview();
+    importStatus.textContent = '已预览 ' + file.name + '，勾选后确认恢复';
   } catch (error) {
-    if (restoreBackup.files[0] === file) importStatus.textContent = '无法恢复备份：' + error.message;
+    if (restoreBackup.files[0] === file) importStatus.textContent = '无法预览备份：' + error.message;
   } finally {
     if (restoreBackup.files[0] === file) restoreBackup.value = '';
   }
@@ -301,6 +366,7 @@ for (const input of document.querySelectorAll('#report-import input[type=file]')
       const {value, duplicate} = addImportedReport(prepareImportedReport(file.name, report));
       const storageStatus = persistImports([importedReports.get(value)]);
       renderImports();
+      renderRestorePreview();
       form.elements[input.dataset.target].value = value;
       resetComparison();
       const role = input.dataset.target === 'before' ? '基线' : '当前报告';
@@ -423,6 +489,10 @@ a:focus-visible { outline: 3px solid #307257; }
 #imported-reports span { overflow-wrap: anywhere; min-width: 0; }
 #imported-reports button { flex-shrink: 0; }
 #import-management button:disabled { opacity: .55; }
+#restore-preview { margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
+#restore-preview legend { font-weight: 700; }
+#restore-preview-items { padding: 0; list-style: none; }
+#restore-preview-items label { display: flex; gap: 6px; align-items: start; padding: 4px 0; overflow-wrap: anywhere; }
 .import-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .import-actions label { display: grid; gap: 4px; max-width: 100%; min-width: 0; font-size: .9rem; }
 .import-actions input { max-width: 100%; font: inherit; }
@@ -457,6 +527,13 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <button type="button" id="backup-imports" disabled>备份导入记录</button>
 <label>恢复导入备份<input type="file" id="restore-backup" accept=".json,application/json"></label>
 </div>
+<fieldset id="restore-preview" hidden>
+<legend>备份预览</legend>
+<p id="restore-preview-summary" role="status"></p>
+<ul id="restore-preview-items"></ul>
+<button type="button" id="confirm-restore" disabled>恢复所选</button>
+<button type="button" id="cancel-restore">取消预览</button>
+</fieldset>
 </div>
 <form id="report-compare">
 <label>对比基线<select name="before"><option value="">选择基线报告</option>${reportOptions}</select></label>
