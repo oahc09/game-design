@@ -95,6 +95,7 @@ const exportButtons = document.getElementById('comparison-export');
 let selectedComparison;
 const importedReports = new Map();
 const fingerprints = new Map();
+let nextImportId = 1;
 const storageKey = "game-design/browser-imports/v1:" + location.pathname;
 const ms = value => value === null ? '未测' : value + ' ms';
 const displayError = error => error.replace(new RegExp(String.fromCharCode(27, 92, 91) + '[0-?]*[ -/]*[@-~]', 'g'), '');
@@ -152,9 +153,9 @@ function addImportedReport(name, report) {
   const existing = fingerprints.get(fingerprint);
   if (existing) return {value: existing, duplicate: true};
 
-  const index = importedReports.size + 1;
+  const index = nextImportId++;
   const value = 'local-' + index;
-  importedReports.set(value, {info: {path: name, status: saved.status}, scenarios, saved});
+  importedReports.set(value, {info: {path: name, status: saved.status}, scenarios, saved, fingerprint});
   fingerprints.set(fingerprint, value);
   for (const choice of [form.elements.before, form.elements.after]) {
     const option = document.createElement('option');
@@ -165,23 +166,73 @@ function addImportedReport(name, report) {
   return {value, duplicate: false};
 }
 
-function restoreImports() {
+const importList = document.getElementById('imported-reports');
+const clearImports = document.getElementById('clear-imports');
+
+function readImports() {
   const entries = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
   if (!Array.isArray(entries)) throw new Error('导入存储格式无效');
-  for (const entry of entries) addImportedReport(entry.name, entry.report);
+  return entries;
 }
 
-function saveImports() {
-  const entries = Array.from(importedReports.values(), ({info, saved}) => ({name: info.path, report: saved}));
-  localStorage.setItem(storageKey, JSON.stringify(entries));
+function removeImports(values, all = false) {
+  const removed = values.map(value => importedReports.get(value));
+  const removedFingerprints = new Set(removed.map(item => item.fingerprint));
+  try {
+    if (all) localStorage.removeItem(storageKey);
+    else {
+      const remaining = readImports().filter(entry => !removedFingerprints.has(JSON.stringify(entry.report)));
+      localStorage.setItem(storageKey, JSON.stringify(remaining));
+    }
+  } catch {
+    importStatus.textContent = '无法更新本地存储，导入记录已保留';
+    return;
+  }
+
+  for (const choice of [form.elements.before, form.elements.after]) {
+    if (values.includes(choice.value)) {
+      choice.value = '';
+      resetComparison();
+    }
+    for (const option of [...choice.options]) if (values.includes(option.value)) option.remove();
+  }
+  for (const value of values) {
+    fingerprints.delete(importedReports.get(value).fingerprint);
+    importedReports.delete(value);
+  }
+  renderImports();
+  importStatus.textContent = '已移除 ' + values.length + ' 份本地导入记录';
 }
 
+function renderImports() {
+  importList.replaceChildren();
+  for (const [value, {info}] of importedReports) {
+    const item = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = info.path + ' · ' + info.status;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '移除';
+    button.setAttribute('aria-label', '移除 ' + info.path);
+    button.addEventListener('click', () => removeImports([value]));
+    item.append(label, button);
+    importList.append(item);
+  }
+  clearImports.disabled = !importedReports.size;
+  document.getElementById('imports-empty').hidden = Boolean(importedReports.size);
+}
+
+clearImports.addEventListener('click', () => {
+  if (importedReports.size) removeImports([...importedReports.keys()], true);
+});
 try {
-  restoreImports();
+  for (const entry of readImports()) addImportedReport(entry.name, entry.report);
   if (importedReports.size) importStatus.textContent = '已恢复 ' + importedReports.size + ' 份本地导入报告';
 } catch {
   importStatus.textContent = '无法读取本地导入记录，可重新导入并在当前页面使用';
 }
+renderImports();
+
 function reportFor(choice) {
   const imported = importedReports.get(choice.value);
   if (imported) return imported;
@@ -199,20 +250,19 @@ for (const input of document.querySelectorAll('#report-import input[type=file]')
     try {
       const report = JSON.parse(await file.text());
       if (input.files[0] !== file) return;
+      const {value, duplicate} = addImportedReport(file.name, report);
+      const {info, saved, fingerprint} = importedReports.get(value);
       let persisted = true;
       try {
-        restoreImports();
+        const latest = readImports();
+        if (!latest.some(entry => JSON.stringify(entry.report) === fingerprint)) {
+          latest.push({name: info.path, report: saved});
+          localStorage.setItem(storageKey, JSON.stringify(latest));
+        }
       } catch {
         persisted = false;
       }
-      const {value, duplicate} = addImportedReport(file.name, report);
-      if (persisted) {
-        try {
-          saveImports();
-        } catch {
-          persisted = false;
-        }
-      }
+      renderImports();
       form.elements[input.dataset.target].value = value;
       resetComparison();
       const role = input.dataset.target === 'before' ? '基线' : '当前报告';
@@ -327,8 +377,14 @@ a:focus-visible { outline: 3px solid #307257; }
 .fail { color: #963c2a; }
 #history-filters, #report-compare, #report-import { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0 10px; }
 #history-filters label, #report-compare label, #report-import label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: .9rem; }
-#history-filters select, #history-filters button, #report-compare select, #report-compare button, #comparison-export button { font: inherit; color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; max-width: 100%; }
+#history-filters select, #history-filters button, #report-compare select, #report-compare button, #comparison-export button, #import-management button { font: inherit; color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; max-width: 100%; }
 #report-import input { font: inherit; max-width: 100%; }
+#import-management { margin: 12px 0; }
+#imported-reports { padding: 0; list-style: none; }
+#imported-reports li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+#imported-reports span { overflow-wrap: anywhere; min-width: 0; }
+#imported-reports button { flex-shrink: 0; }
+#clear-imports:disabled { opacity: .55; }
 tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: none; }
 #comparison-export { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 #comparison-results { margin-bottom: 24px; }
@@ -351,6 +407,12 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <label>导入当前 JSON<input type="file" accept=".json,application/json" data-target="after"></label>
 </div>
 <p id="import-status" role="status"></p>
+<div id="import-management" role="group" aria-label="已导入报告">
+<h3>已导入报告</h3>
+<p id="imports-empty">暂无本地导入报告</p>
+<ul id="imported-reports"></ul>
+<button type="button" id="clear-imports" disabled>清空导入记录</button>
+</div>
 <form id="report-compare">
 <label>对比基线<select name="before"><option value="">选择基线报告</option>${reportOptions}</select></label>
 <label>对比当前<select name="after"><option value="">选择当前报告</option>${reportOptions}</select></label>
