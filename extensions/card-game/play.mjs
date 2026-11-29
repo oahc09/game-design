@@ -1,8 +1,9 @@
+import {isChallenge, scene, showScene} from '../scenes.mjs';
 import {getArchetype} from '../index.mjs';
 import {board, canvas, ctx, status, listen, text, focusBoard, fullscreen} from '../demo.mjs';
 
 const pkg = getArchetype('card_game');
-const game = new pkg.Runtime(pkg.exampleSpec());
+const game = new pkg.Runtime(pkg.exampleSpec(isChallenge ? {mana: 2} : {}));
 const hand = document.getElementById('hand');
 const reveal = document.getElementById('reveal');
 const draw = document.getElementById('draw');
@@ -68,7 +69,7 @@ function perform(action) {
 }
 
 function restart() {
-  game.reset({seed: 11});
+  game.reset({seed: isChallenge ? 29 : 11});
   covered = true;
   message = '';
   render();
@@ -88,5 +89,6 @@ board.addEventListener('keydown', event => {
   if (event.key.toLowerCase() === 'f') fullscreen();
 });
 window.advanceTime = () => renderBoard(game.observe());
-window.render_game_to_text = () => JSON.stringify({...view(), covered, status: status.textContent});
+window.render_game_to_text = () => JSON.stringify({...view(), scene, covered, status: status.textContent});
+showScene('低法力挑战');
 restart();

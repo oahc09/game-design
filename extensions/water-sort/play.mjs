@@ -1,7 +1,10 @@
+import {isChallenge, scene, showScene} from '../scenes.mjs';
 import {getArchetype} from './index.mjs';
 
 const pkg = getArchetype('water_sort');
-const spec = pkg.exampleSpec({capacity: 3, tubes: [['B', 'B', 'R'], ['R', 'R', 'G'], ['G', 'B', 'G'], []]});
+const spec = pkg.exampleSpec(isChallenge
+  ? {capacity: 4, tubes: [['R','B','R','B'], ['B','G','R','G'], ['G','B','R','G'], []]}
+  : {capacity: 3, tubes: [['B','B','R'], ['R','R','G'], ['G','B','G'], []]});
 const runtime = new pkg.Runtime(spec);
 const board = document.querySelector('main');
 const canvas = board.querySelector('canvas');
@@ -138,7 +141,7 @@ canvas.addEventListener('blur', render);
 document.querySelector('#restart').addEventListener('click', restart);
 
 window.render_game_to_text = () => JSON.stringify({
-  ...runtime.observe(), selected, cursor, cue: cue !== null, status: status.textContent,
+  ...runtime.observe(), scene, selected, cursor, cue: cue !== null, status: status.textContent,
   coordinates: 'Canvas origin top left, tubes left to right, liquids bottom to top.',
 });
 window.advanceTime = ms => {
@@ -154,5 +157,6 @@ function animate(now) {
   requestAnimationFrame(animate);
 }
 
+showScene('四层试管挑战');
 restart();
 requestAnimationFrame(animate);

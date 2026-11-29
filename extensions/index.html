@@ -10,25 +10,41 @@
   <main>
     <header>
       <h1>扩展玩法试玩</h1>
-      <p>选择一个玩法，直接开始固定场景。</p>
+      <p>选择原场景，或试试新的固定挑战。</p>
     </header>
     <nav aria-label="试玩入口" class="game-list">
-      <a class="game water" href="./water-sort/play.html">
+      <article class="game water">
         <span class="preview" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="details"><strong>水排序</strong><span>把同色液体集中到各自的试管。</span></span>
-      </a>
-      <a class="game platform" href="./platformer/play.html">
+        <div class="scene-links">
+          <a href="./water-sort/play.html" aria-label="水排序原场景">原场景</a>
+          <a href="./water-sort/play.html?scene=challenge" aria-label="水排序挑战：四层试管">四层试管挑战</a>
+        </div>
+      </article>
+      <article class="game platform">
         <span class="preview" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="details"><strong>平台跳跃</strong><span>越过缺口，设置检查点并抵达终点。</span></span>
-      </a>
-      <a class="game card" href="./card-game/play.html">
+        <div class="scene-links">
+          <a href="./platformer/play.html" aria-label="平台跳跃原场景">原场景</a>
+          <a href="./platformer/play.html?scene=challenge" aria-label="平台跳跃挑战：阶梯跳跃">阶梯跳跃挑战</a>
+        </div>
+      </article>
+      <article class="game card">
         <span class="preview" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="details"><strong>卡牌对决</strong><span>双人同屏轮流抽牌、出牌和交接。</span></span>
-      </a>
-      <a class="game tower" href="./tower-defense/play.html">
+        <div class="scene-links">
+          <a href="./card-game/play.html" aria-label="卡牌对决原场景">原场景</a>
+          <a href="./card-game/play.html?scene=challenge" aria-label="卡牌对决挑战：低法力">低法力挑战</a>
+        </div>
+      </article>
+      <article class="game tower">
         <span class="preview" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="details"><strong>塔防</strong><span>在路线旁摆塔，守住两波敌人。</span></span>
-      </a>
+        <span class="details"><strong>塔防</strong><span>在路线旁摆塔，守住敌人进攻。</span></span>
+        <div class="scene-links">
+          <a href="./tower-defense/play.html" aria-label="塔防原场景">原场景</a>
+          <a href="./tower-defense/play.html?scene=challenge" aria-label="塔防挑战：弯道三波">弯道三波挑战</a>
+        </div>
+      </article>
     </nav>
   </main>
 </body>

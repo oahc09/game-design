@@ -1,14 +1,18 @@
+import {isChallenge, scene, showScene} from '../scenes.mjs';
 import {getArchetype} from '../index.mjs';
 import {canvas, ctx, status, listen, text, focusBoard, fullscreen, installClock} from '../demo.mjs';
 
 const pkg = getArchetype('platformer');
-const game = new pkg.Runtime(pkg.exampleSpec({
+const spec = pkg.exampleSpec({
   player_start: [1, 0],
-  platforms: [[0, 0, 4, 0.6], [5, 0, 4, 0.6], [10, 0, 4, 0.6]],
-}));
+  platforms: isChallenge ? [[0, 0, 4, 0.6], [5.25, -0.4, 3.5, 0.6], [10.25, -0.8, 3.75, 0.6]]
+    : [[0, 0, 4, 0.6], [5, 0, 4, 0.6], [10, 0, 4, 0.6]],
+});
+const game = new pkg.Runtime(spec);
 const keys = new Set();
 const touches = new Map();
 const target = 12.5;
+const targetY = spec.content.extensions.platformer.platforms.at(-1)[1];
 const scale = 48;
 const x = value => 43 + value * scale;
 const y = value => 198 + value * scale;
@@ -36,8 +40,8 @@ function render() {
   ctx.fillRect(checkpointX - 2, checkpointY - 27, 4, 27);
   ctx.fillRect(checkpointX, checkpointY - 27, 20, 11);
   ctx.fillStyle = '#a64c23';
-  ctx.fillRect(x(target), y(0) - 58, 4, 58);
-  ctx.fillRect(x(target) + 4, y(0) - 58, 32, 18);
+  ctx.fillRect(x(target), y(targetY) - 58, 4, 58);
+  ctx.fillRect(x(target) + 4, y(targetY) - 58, 32, 18);
   ctx.fillStyle = '#4851a0';
   const {radius, height} = s.capsule;
   ctx.beginPath();
@@ -61,7 +65,7 @@ function step() {
     }
   }
   const {x: feetX, y: feetY} = game.state.player;
-  if (game.state.grounded && feetY === 0 && feetX >= target && feetX < 14.3) won = true;
+  if (game.state.grounded && feetY === targetY && feetX >= target && feetX < 14.3) won = true;
 }
 const resetClock = installClock(step, render, () => active && !won);
 
@@ -108,8 +112,9 @@ listen('jump', () => { jump = active = true; focusBoard(); });
 listen('checkpoint', () => { checkpoint = active = true; focusBoard(); });
 listen('restart', restart);
 window.render_game_to_text = () => JSON.stringify({
-  tick: game.state.tick, player: game.state.player, velocity: game.state.velocity, capsule: game.state.capsule,
+  scene, tick: game.state.tick, player: game.state.player, velocity: game.state.velocity, capsule: game.state.capsule,
   grounded: game.state.grounded, checkpoint: game.state.checkpoint, restores, won, lastEvents,
   coordinates: 'y down; position at capsule feet; flag at x=12.5',
 });
+showScene('阶梯跳跃挑战');
 restart();

@@ -1,11 +1,17 @@
+import {isChallenge, scene, showScene} from '../scenes.mjs';
 import {getArchetype} from '../index.mjs';
 import {canvas, ctx, status, listen, point, text, focusBoard, fullscreen, installClock} from '../demo.mjs';
 
 const pkg = getArchetype('tower_defense');
 const game = new pkg.Runtime(pkg.exampleSpec({
-  width: 8, height: 4, path: [[0, 1], [7, 1]], starting_gold: 10, lives: 2,
+  width: 8, height: 4, path: isChallenge ? [[0, 1], [4, 1], [4, 2], [7, 2]] : [[0, 1], [7, 1]],
+  starting_gold: 10, lives: isChallenge ? 1 : 2,
   tower: {cost: 5, range: 2, damage: 2, cooldown_ticks: 35},
-  waves: [
+  waves: isChallenge ? [
+    {at: 30, count: 2, interval: 40, hp: 2, ticks_per_cell: 24, reward: 3},
+    {at: 145, count: 2, interval: 45, hp: 4, ticks_per_cell: 28, reward: 4},
+    {at: 285, count: 2, interval: 55, hp: 6, ticks_per_cell: 24, reward: 5},
+  ] : [
     {at: 30, count: 2, interval: 35, hp: 2, ticks_per_cell: 24, reward: 3},
     {at: 160, count: 2, interval: 45, hp: 4, ticks_per_cell: 28, reward: 4},
   ],
@@ -125,6 +131,7 @@ canvas.addEventListener('keydown', event => {
 listen('restart', restart);
 listen('start', launch);
 window.render_game_to_text = () => JSON.stringify({
-  ...game.observe(), cursor, running: running && !game.state.terminal, status: status.textContent,
+  ...game.observe(), scene, cursor, running: running && !game.state.terminal, status: status.textContent,
 });
+showScene('弯道三波挑战');
 restart();
