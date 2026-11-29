@@ -432,12 +432,13 @@ function filteredRestoreHistory() {
   return {filters, ...filterRestoreBatches(batches, filters)};
 }
 
-function filterRestoreBatches(records, filters, skippedName = item => item.replace(/ · (重复|未勾选)$/, '')) {
+function filterRestoreBatches(records, filters) {
   const {report_name, date_from_utc: from, date_to_utc: to, undo_status: undo} = filters;
   const invalidRange = Boolean(from && to && from > to);
   const query = report_name.toLowerCase();
   const batches = invalidRange ? [] : records.filter(batch => {
-    const names = [...batch.restored, ...batch.skipped.map(skippedName)];
+    const names = [...batch.restored, ...batch.skipped.map(item => typeof item === 'string'
+      ? item.replace(/ · (重复|未勾选)$/, '') : item.name)];
     const timestamp = Date.parse(batch.started_at);
     const date = Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : '';
     const undoStatus = batch.undone_count === null ? 'pending' : 'undone';
@@ -533,6 +534,7 @@ const historyViewChoice = document.getElementById('restore-history-view-choice')
 const historyViewBackup = document.getElementById('backup-restore-history-views');
 const historyViewRestore = document.getElementById('restore-history-view-backup');
 const historyViewBackupKind = 'browser-report-restore-view-backup';
+const historyViewExportKind = 'browser-report-restore-view-history';
 const historyViewPreview = document.getElementById('restore-view-preview');
 const historyViewPreviewItems = document.getElementById('restore-view-preview-items');
 const historyViewConfirm = document.getElementById('confirm-restore-views');
@@ -549,13 +551,22 @@ let pendingHistoryViews = null;
 let historyViews = [];
 let historyView = null;
 
-function validViewedBatches(batches) {
+function validViewedBatches(batches, kind) {
+  const validSkipped = kind === historyViewExportKind
+    ? item => typeof item?.name === 'string' && ['重复', '未勾选'].includes(item.reason)
+    : item => typeof item === 'string';
   return Array.isArray(batches) && batches.every(batch => Number.isSafeInteger(batch?.number)
     && batch.number > 0
     && (batch.started_at === undefined || typeof batch.started_at === 'string')
     && (batch.undone_at === undefined || typeof batch.undone_at === 'string')
-    && [batch.restored, batch.skipped].every(list => Array.isArray(list) && list.every(name => typeof name === 'string'))
+    && Array.isArray(batch.restored) && batch.restored.every(name => typeof name === 'string')
+    && Array.isArray(batch.skipped) && batch.skipped.every(validSkipped)
     && (batch.undone_count === null || Number.isSafeInteger(batch.undone_count) && batch.undone_count >= 0));
+}
+
+function validHistoryView(view) {
+  return typeof view?.name === 'string' && (view.kind === undefined || view.kind === historyViewExportKind)
+    && validViewedBatches(view.batches, view.kind);
 }
 
 function showHistoryView(view) {
@@ -596,10 +607,13 @@ function saveHistoryViews(message) {
   }
 }
 
-function historyViewFingerprint(batches) {
-  return JSON.stringify(batches.map(batch => [
-    batch.id, batch.number, batch.started_at, batch.restored, batch.skipped, batch.undone_count, batch.undone_at,
-  ]));
+function historyViewFingerprint({kind, batches}) {
+  const contents = batches.map(batch => [
+    batch.id, batch.number, batch.started_at, batch.restored,
+    batch.skipped.map(item => typeof item === 'string' ? item : [item.name, item.reason]),
+    batch.undone_count, batch.undone_at,
+  ]);
+  return JSON.stringify([kind, contents]);
 }
 
 function renderViewedBatches() {
@@ -614,7 +628,8 @@ function renderViewedBatches() {
     const details = historyViewerResults.appendChild(document.createElement('details'));
     details.className = 'restore-export-batch';
     addText(details, 'summary', restoreBatchTitle(batch) + (batch.undone_count === null ? ' · 未撤销' : ' · 已撤销'));
-    appendRestoreBatchDetails(details, batch);
+    const itemLabel = historyView.kind === historyViewExportKind ? '只读查看记录' : '新增报告';
+    appendRestoreBatchDetails(details, batch, itemLabel);
   }
 }
 
@@ -635,11 +650,12 @@ historyFile.addEventListener('change', async () => {
   const results = await Promise.all(files.map(async file => {
     try {
       const report = JSON.parse(await file.text());
-      if (report?.kind !== 'browser-report-restore-history' || report.schema_version !== 1
-        || !validViewedBatches(report.batches)) {
+      if (!['browser-report-restore-history', historyViewExportKind].includes(report?.kind)
+        || report.schema_version !== 1 || !validViewedBatches(report.batches, report.kind)) {
         throw new Error('需要版本 1 的恢复历史导出文件');
       }
-      return {name: file.name, batches: report.batches};
+      const kind = report.kind === historyViewExportKind ? report.kind : undefined;
+      return {name: file.name, batches: report.batches, kind};
     } catch {
       return {name: file.name};
     }
@@ -657,12 +673,12 @@ historyFile.addEventListener('change', async () => {
 });
 
 function mergeHistoryViews(views) {
-  const known = new Map(historyViews.map(view => [historyViewFingerprint(view.batches), view]));
+  const known = new Map(historyViews.map(view => [historyViewFingerprint(view), view]));
   let selected;
   let added = 0;
   let duplicates = 0;
   for (const view of views) {
-    const fingerprint = historyViewFingerprint(view.batches);
+    const fingerprint = historyViewFingerprint(view);
     const existing = known.get(fingerprint);
     if (existing) {
       duplicates++;
@@ -686,7 +702,7 @@ function historyViewMessages(action, added, duplicates) {
 }
 
 historyViewBackup.addEventListener('click', () => {
-  const views = historyViews.map(({name, batches, filters = {}}) => ({name, batches, filters}));
+  const views = historyViews.map(({name, batches, filters = {}, kind}) => ({name, batches, filters, kind}));
   const backup = {schema_version: 1, kind: historyViewBackupKind, views};
   download(JSON.stringify(backup, null, 2) + String.fromCharCode(10),
     'application/json;charset=utf-8', 'browser-restore-history-views-backup.json');
@@ -702,11 +718,11 @@ function closeHistoryViewPreview() {
 
 function renderHistoryViewPreview() {
   const checked = new Set([...historyViewPreviewItems.querySelectorAll('input:checked')].map(input => input.value));
-  const known = new Set(historyViews.map(view => historyViewFingerprint(view.batches)));
+  const known = new Set(historyViews.map(view => historyViewFingerprint(view)));
   let recoverable = 0;
   historyViewPreviewItems.replaceChildren();
   for (const [index, view] of pendingHistoryViews.entries()) {
-    const fingerprint = historyViewFingerprint(view.batches);
+    const fingerprint = historyViewFingerprint(view);
     const duplicate = known.has(fingerprint);
     known.add(fingerprint);
     if (!duplicate) recoverable++;
@@ -780,7 +796,7 @@ function filteredHistoryViewRestores() {
     const timestamp = Date.parse(batch.started_at);
     return {...batch, number: index + 1, timestamp: Number.isFinite(timestamp) ? timestamp : -Infinity};
   }).sort((a, b) => b.timestamp - a.timestamp || b.number - a.number);
-  const {batches, invalidRange} = filterRestoreBatches(ordered, filters, item => item.name);
+  const {batches, invalidRange} = filterRestoreBatches(ordered, filters);
   return {filters, invalidRange, batches: batches.map(({timestamp, ...batch}) => batch)};
 }
 
@@ -788,7 +804,7 @@ function historyViewRestoreExport() {
   const {filters, invalidRange, batches} = filteredHistoryViewRestores();
   return {
     schema_version: 1,
-    kind: 'browser-report-restore-view-history',
+    kind: historyViewExportKind,
     filters,
     invalid_date_range: invalidRange,
     total_batches: historyViewRestores.length,
@@ -860,12 +876,12 @@ historyViewConfirm.addEventListener('click', () => {
   const result = {id: crypto.randomUUID(), started_at: new Date().toISOString(), restored: [], skipped: [], undone_count: null};
   const added = [];
   for (const input of historyViewPreviewItems.querySelectorAll('input')) {
-    const {name, batches, filters} = pendingHistoryViews[Number(input.value)];
+    const {name, batches, filters, kind} = pendingHistoryViews[Number(input.value)];
     if (input.disabled || !input.checked) {
       result.skipped.push({name, reason: input.disabled ? '重复' : '未勾选'});
     } else {
       result.restored.push(name);
-      added.push({name, batches, filters, restore_id: result.id});
+      added.push({name, batches, filters, kind, restore_id: result.id});
     }
   }
   if (!added.length) return;
@@ -925,7 +941,7 @@ historyViewRestore.addEventListener('change', async () => {
     const backup = JSON.parse(await file.text());
     if (historyViewRestore.files[0] !== file) return;
     if (backup?.kind !== historyViewBackupKind || backup.schema_version !== 1 || !Array.isArray(backup.views)
-      || !backup.views.every(view => typeof view?.name === 'string' && validViewedBatches(view.batches)
+      || !backup.views.every(view => validHistoryView(view)
         && view.filters && typeof view.filters === 'object' && !Array.isArray(view.filters)
         && Object.values(view.filters).every(value => typeof value === 'string'))) {
       throw new Error('需要版本 1 的查看记录备份 JSON');
@@ -962,7 +978,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(historyViewerKey));
   if (saved !== null) {
     const views = Array.isArray(saved?.views) ? saved.views : [saved];
-    if (!views.every(view => typeof view?.name === 'string' && validViewedBatches(view.batches))) throw new Error();
+    if (!views.every(validHistoryView)) throw new Error();
     historyViews = views;
     const restores = Array.isArray(saved.restores) ? saved.restores : [saved.restore];
     historyViewRestores = restores.filter(result => typeof result?.id === 'string'
@@ -1366,7 +1382,7 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <button type="button" id="close-restore-history-view">移除所选查看记录</button>
 </div>
 <form id="restore-history-viewer-filters" class="import-actions" aria-label="导入的恢复历史筛选">
-<label>搜索报告名<input name="report_name" type="search"></label>
+<label>搜索报告或记录名<input name="report_name" type="search"></label>
 <label>开始日期（UTC）<input name="date_from_utc" type="date"></label>
 <label>结束日期（UTC）<input name="date_to_utc" type="date"></label>
 <label>撤销状态<select name="undo_status">
