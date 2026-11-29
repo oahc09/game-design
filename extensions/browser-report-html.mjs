@@ -3,13 +3,13 @@ import {stripVTControlCharacters} from 'node:util';
 const names = {'water-sort': '水排序', platformer: '平台跳跃', 'card-game': '卡牌对决', 'tower-defense': '塔防'};
 const scenes = {original: '原场景', challenge: '挑战'};
 const entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
-const escape = value => stripVTControlCharacters(String(value)).replace(/[&<>"']/g, char => entities[char]);
-const ms = duration => duration == null ? '未测' : escape(duration) + ' ms';
+export const escapeHtml = value => stripVTControlCharacters(String(value)).replace(/[&<>"']/g, char => entities[char]);
+const ms = duration => duration == null ? '未测' : escapeHtml(duration) + ' ms';
 const resultKey = row => row.game + '/' + row.scene;
 
 function failure(text, label = '') {
   if (!text) return '';
-  return `<p><strong>${escape(label)}</strong></p><pre>${escape(text)}</pre>`;
+  return `<p><strong>${escapeHtml(label)}</strong></p><pre>${escapeHtml(text)}</pre>`;
 }
 
 export function renderBrowserReport(report, {comparison, comparisonError} = {}) {
@@ -21,17 +21,17 @@ export function renderBrowserReport(report, {comparison, comparisonError} = {}) 
       diff.regression && '回归', diff.new_failure && '新失败', diff.recovered && '已恢复',
     ].filter(Boolean).join('／');
     const baseline = comparison
-      ? `<td data-label="基线">${escape(diff.baseline.status)} · ${ms(diff.baseline.duration_ms)}</td>
+      ? `<td data-label="基线">${escapeHtml(diff.baseline.status)} · ${ms(diff.baseline.duration_ms)}</td>
          <td data-label="耗时差">${delta == null ? '不可比' : (delta > 0 ? '+' : '') + ms(delta)}</td>
-         <td data-label="变化">${escape(change || '—')}</td>` : '';
+         <td data-label="变化">${escapeHtml(change || '—')}</td>` : '';
     const reasons = [
       failure(diff?.baseline.error, '基线原因'),
       failure(row.error, '当前原因'),
     ].join('') || '—';
     const name = (names[row.game] ?? row.game) + ' · ' + (scenes[row.scene] ?? row.scene);
     return `<tr${diff?.regression ? ' class="regression"' : ''}>
-      <th scope="row">${escape(name)}</th>
-      <td data-label="当前结果"><span class="status ${row.status === 'PASS' ? 'pass' : 'other'}">${escape(row.status)}</span></td>
+      <th scope="row">${escapeHtml(name)}</th>
+      <td data-label="当前结果"><span class="status ${row.status === 'PASS' ? 'pass' : 'other'}">${escapeHtml(row.status)}</span></td>
       <td data-label="当前耗时">${ms(row.duration_ms)}</td>${baseline}<td data-label="失败或未运行原因">${reasons}</td>
     </tr>`;
   }).join('\n');
@@ -71,11 +71,12 @@ th:first-child { min-width: 110px; }
 </style>
 </head>
 <body><main>
+<p><a href="./history.html">← 验收历史</a></p>
 <h1>浏览器验收报告</h1>
-<p><strong>${escape(report.status)}</strong> · ${escape(summary.passed)}/${escape(report.results.length)} 通过 · ${escape(summary.failed)} 失败 · ${escape(summary.not_run)} 未运行</p>
-<p>开始时间 ${escape(report.started_at)} · 总耗时 ${ms(report.duration_ms)} · 临时服务${report.service.closed ? '已关闭' : '未确认关闭'}</p>
+<p><strong>${escapeHtml(report.status)}</strong> · ${escapeHtml(summary.passed)}/${escapeHtml(report.results.length)} 通过 · ${escapeHtml(summary.failed)} 失败 · ${escapeHtml(summary.not_run)} 未运行</p>
+<p>开始时间 ${escapeHtml(report.started_at)} · 总耗时 ${ms(report.duration_ms)} · 临时服务${report.service.closed ? '已关闭' : '未确认关闭'}</p>
 ${comparisonSummary
-  ? `<p id="comparison-summary">基线 ${escape(comparison.baseline.status)} → 当前 ${escape(comparison.current.status)} · ${escape(comparisonSummary.regressions)} 项回归 · ${escape(comparisonSummary.new_failures)} 项新失败 · ${escape(comparisonSummary.recovered)} 项恢复</p>`
+  ? `<p id="comparison-summary">基线 ${escapeHtml(comparison.baseline.status)} → 当前 ${escapeHtml(comparison.current.status)} · ${escapeHtml(comparisonSummary.regressions)} 项回归 · ${escapeHtml(comparisonSummary.new_failures)} 项新失败 · ${escapeHtml(comparisonSummary.recovered)} 项恢复</p>`
   : (comparisonError ? failure(comparisonError, '基线对比失败') : '<p>未指定基线报告</p>')}
 ${failure(report.error, '验收错误')}
 <div class="table-wrap"><table>

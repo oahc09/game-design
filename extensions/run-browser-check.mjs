@@ -2,13 +2,14 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
-import {dirname, resolve} from 'node:path';
+import {basename, dirname, resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {compareBrowserReports} from './compare-browser-reports.mjs';
 import {renderBrowserReport} from './browser-report-html.mjs';
+import {historyName, updateBrowserHistory} from './browser-report-history.mjs';
 import {unstartedBrowserReport, verifyBrowser} from './verify-browser.mjs';
 
 let reportPath, baselinePath;
@@ -19,6 +20,10 @@ try {
   if (values.report === '' || values.baseline === '') throw new Error('报告路径不能为空');
   reportPath = resolve(values.report ?? `output/browser-check/report-${Date.now()}-${process.pid}.json`);
   baselinePath = values.baseline === undefined ? null : resolve(values.baseline);
+  const htmlName = basename(reportPath).replace(/\.json$/i, '') + '.html';
+  if (htmlName.toLowerCase() === historyName || basename(reportPath).toLowerCase() === historyName) {
+    throw new Error('history.html 是历史首页保留路径');
+  }
   const pathKey = path => process.platform === 'win32' ? path.toLowerCase() : path;
   if (baselinePath && pathKey(baselinePath) === pathKey(reportPath)) throw new Error('基线报告和当前报告必须使用不同路径');
 } catch (error) {
@@ -151,6 +156,13 @@ if (saved) {
   try {
     await writeFile(htmlPath, renderBrowserReport(payload, {comparison, comparisonError}), {flag: 'wx'});
     console.log(`HTML 报告 ${htmlPath}`);
+    try {
+      const history = await updateBrowserHistory(dirname(reportPath));
+      console.log(`报告历史 ${history}`);
+    } catch (error) {
+      console.error('无法更新验收历史：' + error.message);
+      process.exitCode ||= 1;
+    }
   } catch (error) {
     console.error('无法保存 HTML 报告：' + error.message);
     process.exitCode ||= 1;

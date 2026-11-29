@@ -80,3 +80,9 @@ node extensions/compare-browser-reports.mjs output/browser-check/baseline.json o
 
 - 回归是基线通过、当前失败或未运行。新失败是当前失败、基线未失败。已恢复是基线失败或未运行、当前通过。
 - 退出码 1 表示有回归或新失败，0 表示没有这两类变化。既有失败仍显示在结果中。报告格式错误、场景缺失或重复时返回 2。
+
+## 离线查看验收历史
+
+每次保存完整的验收 JSON 和 HTML 后，脚本更新报告所在目录的 `history.html`。默认打开 `output/browser-check/history.html`。用 `--report` 指定其他目录时，每个目录维护自己的历史首页。
+
+首页按开始时间（UTC）倒序列出通过数、回归数和基线，并链接同目录的 HTML、验收 JSON 与可用的对比 JSON。没有对比报告的记录显示「未对比」。历史更新保留已保存的报告。离线转移时，将首页和报告文件一起复制。
