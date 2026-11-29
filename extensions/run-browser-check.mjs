@@ -8,6 +8,7 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {compareBrowserReports} from './compare-browser-reports.mjs';
+import {renderBrowserReport} from './browser-report-html.mjs';
 import {unstartedBrowserReport, verifyBrowser} from './verify-browser.mjs';
 
 let reportPath, baselinePath;
@@ -124,11 +125,13 @@ try {
   process.exitCode ||= 1;
 }
 
+let comparison, comparisonError;
+const reportStem = reportPath.replace(/\.json$/i, '');
 if (saved && baselinePath) {
   try {
-    const comparison = await compareBrowserReports(baselinePath, reportPath);
+    comparison = await compareBrowserReports(baselinePath, reportPath);
     process.exitCode ||= comparison.exit_code;
-    const comparisonPath = reportPath.replace(/\.json$/i, '') + '.comparison.json';
+    const comparisonPath = reportStem + '.comparison.json';
     try {
       await writeFile(comparisonPath, JSON.stringify(comparison, null, 2) + '\n', {flag: 'wx'});
       console.log(`对比 JSON 报告 ${comparisonPath}`);
@@ -137,7 +140,19 @@ if (saved && baselinePath) {
       process.exitCode ||= 1;
     }
   } catch (error) {
-    console.error('报告对比失败：' + error.message);
+    comparisonError = error.message;
+    console.error('报告对比失败：' + comparisonError);
     process.exitCode = interrupted || 2;
+  }
+}
+
+if (saved) {
+  const htmlPath = reportStem + '.html';
+  try {
+    await writeFile(htmlPath, renderBrowserReport(payload, {comparison, comparisonError}), {flag: 'wx'});
+    console.log(`HTML 报告 ${htmlPath}`);
+  } catch (error) {
+    console.error('无法保存 HTML 报告：' + error.message);
+    process.exitCode ||= 1;
   }
 }
