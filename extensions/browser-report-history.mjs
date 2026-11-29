@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
 import {basename, join} from 'node:path';
 import {escapeHtml} from './browser-report-html.mjs';
@@ -55,9 +55,37 @@ async function historyRows(directory, names) {
   return rows.sort((a, b) => b.timestamp - a.timestamp || a.name.localeCompare(b.name));
 }
 
+const filterScript = `
+const fields = document.querySelectorAll('#history-filters select');
+const rows = document.querySelectorAll('tbody tr');
+const resultCount = document.getElementById('visible-count');
+function filterRows() {
+  let visible = 0;
+  for (const row of rows) {
+    row.hidden = Array.from(fields).some(field => field.value && row.dataset[field.name] !== field.value);
+    if (!row.hidden) visible++;
+  }
+  resultCount.textContent = visible === 0 ? '没有符合条件的记录' : '显示 ' + visible + ' / ' + rows.length + ' 次验收';
+}
+for (const field of fields) field.addEventListener('change', filterRows);
+document.getElementById('reset-filters').addEventListener('click', () => {
+  for (const field of fields) field.value = '';
+  filterRows();
+});
+`;
+const filterHash = createHash('sha256').update(filterScript).digest('base64');
+
 function render(rows) {
+  const paths = [...new Set(rows.flatMap(row => row.comparison ? [row.comparison.baseline.path] : []))];
+  const baselineIds = new Map(paths.map((path, index) => [path, String(index)]));
+  const baselineOptions = paths.map(path => {
+    const name = basename(path);
+    const distinct = paths.some(other => other !== path && basename(other) === name);
+    const label = distinct ? path : name;
+    return `<option value="${baselineIds.get(path)}">${escapeHtml(label)}</option>`;
+  }).join('');
   const body = rows.map(({name, html, report, comparison, comparisonFile}) => `
-    <tr>
+    <tr data-status="${report.status}" data-regression="${comparison ? (comparison.summary.regressions ? 'yes' : 'no') : 'uncompared'}" data-baseline="${comparison ? baselineIds.get(comparison.baseline.path) : 'uncompared'}">
       <th scope="row"><time datetime="${escapeHtml(report.started_at)}">${escapeHtml(report.started_at)}</time><small>${escapeHtml(name)}</small></th>
       <td data-label="通过"><strong class="${report.status === 'PASS' ? 'pass' : 'fail'}">${report.status}</strong> · ${report.summary.passed}/8</td>
       <td data-label="回归">${comparison ? comparison.summary.regressions : '未对比'}</td>
@@ -68,7 +96,7 @@ function render(rows) {
 ${marker}
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${filterHash}'">
 <title>浏览器验收历史</title>
 <style>
 :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #19332c; background: #eff5ef; }
@@ -84,6 +112,10 @@ a { color: #255e42; display: inline-block; margin-right: 8px; }
 a:focus-visible { outline: 3px solid #307257; }
 .pass { color: #255e42; }
 .fail { color: #963c2a; }
+#history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0 10px; }
+#history-filters label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: .9rem; }
+#history-filters select, #history-filters button { font: inherit; color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; max-width: 100%; }
+tr[hidden] { display: none; }
 @media (max-width: 700px) {
   table, tbody { display: block; }
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -94,9 +126,22 @@ a:focus-visible { outline: 3px solid #307257; }
 </style></head><body><main>
 <h1>浏览器验收历史</h1>
 <p>本目录共 ${rows.length} 次验收，按开始时间倒序排列。</p>
+<div id="history-filters" role="group" aria-label="筛选验收记录">
+<label>通过状态<select name="status">
+  <option value="">全部状态</option><option value="PASS">全通过</option><option value="FAIL">未通过</option>
+</select></label>
+<label>回归情况<select name="regression">
+  <option value="">全部情况</option><option value="yes">有回归</option><option value="no">无回归</option><option value="uncompared">未对比</option>
+</select></label>
+<label>基线<select name="baseline">
+  <option value="">全部基线</option><option value="uncompared">无基线</option>${baselineOptions}
+</select></label>
+<button type="button" id="reset-filters">清空筛选</button>
+</div>
+<p id="visible-count" role="status">显示 ${rows.length} / ${rows.length} 次验收</p>
 <table><thead><tr><th scope="col">开始时间 UTC</th><th scope="col">通过</th><th scope="col">回归</th><th scope="col">基线</th><th scope="col">报告</th></tr></thead>
 <tbody>${body}</tbody></table>
-</main></body></html>
+</main><script>${filterScript}</script></body></html>
 `;
 }
 

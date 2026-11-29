@@ -86,3 +86,5 @@ node extensions/compare-browser-reports.mjs output/browser-check/baseline.json o
 每次保存完整的验收 JSON 和 HTML 后，脚本更新报告所在目录的 `history.html`。默认打开 `output/browser-check/history.html`。用 `--report` 指定其他目录时，每个目录维护自己的历史首页。
 
 首页按开始时间（UTC）倒序列出通过数、回归数和基线，并链接同目录的 HTML、验收 JSON 与可用的对比 JSON。没有对比报告的记录显示「未对比」。历史更新保留已保存的报告。离线转移时，将首页和报告文件一起复制。
+
+历史首页支持组合筛选通过状态、回归情况和基线。`未对比` 与 `无回归` 分别显示。清空筛选后恢复全部记录，仍按开始时间倒序。筛选可离线使用。
