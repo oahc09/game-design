@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
+import {performance} from 'node:perf_hooks';
 import {pathToFileURL} from 'node:url';
 
 const restartButton = {name: '重开', exact: true};
@@ -183,6 +184,16 @@ async function verifyScenario(browser, root, {id, name, play}, scene) {
   }
 }
 
+export function unstartedBrowserReport(reason) {
+  return {
+    passed: 0,
+    setup_error: reason,
+    results: games.flatMap(game => scenes.map(([scene]) => ({
+      game: game.id, scene, status: 'NOT_RUN', duration_ms: null, error: reason,
+    }))),
+  };
+}
+
 export async function verifyBrowser(origin, {signal} = {}) {
   const root = new URL('/extensions/', origin);
   const results = [];
@@ -204,24 +215,29 @@ export async function verifyBrowser(origin, {signal} = {}) {
     }
     if (setupError) console.error('浏览器启动失败\n' + setupError);
     for (const game of games) for (const [scene, label] of scenes) {
-      const result = {game: game.id, scene, status: 'NOT_RUN'};
+      const result = {game: game.id, scene, status: 'NOT_RUN', duration_ms: null, error: null};
       if (browser && !signal?.aborted) {
+        const start = performance.now();
         try {
           await verifyScenario(browser, root, game, scene);
           result.status = 'PASS';
         } catch (error) {
           result.status = 'FAIL';
           result.error = error.message;
+        } finally {
+          result.duration_ms = Math.round(performance.now() - start);
         }
+      } else {
+        result.error = signal?.aborted ? '验收中断' : setupError;
       }
       results.push(result);
       console.log(`[${result.status}] ${game.name} · ${label}`);
-      if (result.error) console.error(result.error);
+      if (result.status === 'FAIL') console.error(result.error);
     }
     const count = status => results.filter(result => result.status === status).length;
     const passed = count('PASS');
     console.log(`浏览器验收：${passed}/${results.length} 通过，${count('FAIL')} 失败，${count('NOT_RUN')} 未运行`);
-    return {passed, results};
+    return {passed, setup_error: setupError ?? null, results};
   } finally {
     signal?.removeEventListener('abort', abort);
     await browser?.close();

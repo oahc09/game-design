@@ -36,6 +36,15 @@ node extensions/run-browser-check.mjs
 
 入口会在临时回环端口启动试玩服务，逐项打印八个场景的 `PASS`、`FAIL` 或 `NOT_RUN`，退出时关闭本次启动的服务。存在失败或未运行项时返回非零状态码。
 
+临时服务关闭后，脚本将 JSON 默认保存到 `output/browser-check/report-<时间戳>-<进程ID>.json`，并打印路径。可通过下列命令指定一个新文件：
+
+```powershell
+node extensions/run-browser-check.mjs --report output/browser-check/my-run.json
+```
+
+报告包含总耗时、退出码、汇总计数、服务关闭状态，以及每个场景的 `status`、`duration_ms` 和 `error`。未运行场景的耗时为 `null`，通过场景的错误为 `null`。浏览器启动失败时也会生成报告，逐项记录未运行原因。指定的报告文件若已存在会保留原文件。
+
+
 脚本使用 Playwright 1.62.1 和 Chromium。若当前 Node 环境没有 Playwright，可在本机临时安装。以下命令不改项目依赖声明和锁文件：
 
 ```powershell

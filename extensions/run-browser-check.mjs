@@ -1,30 +1,30 @@
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {mkdir, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
+import {dirname, resolve} from 'node:path';
+import {performance} from 'node:perf_hooks';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
-import {verifyBrowser} from './verify-browser.mjs';
+import {unstartedBrowserReport, verifyBrowser} from './verify-browser.mjs';
 
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 2 || args[0] !== '--report' || !args[1] || args[1].startsWith('--'))) {
+  console.error('用法：node extensions/run-browser-check.mjs [--report <新文件路径>]');
+  process.exit(2);
+}
+
+const reportPath = resolve(args[1] ?? `output/browser-check/report-${Date.now()}-${process.pid}.json`);
+const startedAt = new Date().toISOString();
+const begin = performance.now();
 const host = '127.0.0.1';
-const probe = createServer();
-probe.listen(0, host);
-await once(probe, 'listening');
-const {port} = probe.address();
-const closed = once(probe, 'close');
-probe.close();
-await closed;
-
-const origin = `http://${host}:${port}`;
-const script = fileURLToPath(new URL('../tools/serve.mjs', import.meta.url));
-const service = spawn(process.execPath, [script], {
-  env: {...process.env, PORT: String(port)},
-  stdio: ['ignore', 'pipe', 'inherit'],
-  windowsHide: true,
-});
-const finished = new Promise(done => service.once('close', (code, signal) => done({code, signal})));
-const stop = () => { if (service.pid && service.exitCode === null && service.signalCode === null) service.kill(); };
 const controller = new AbortController();
+let service, finished, lines, timer, origin, report, runError;
+let serviceClosed = null;
 let interrupted = 0;
+const stop = () => {
+  if (service?.pid && service.exitCode === null && service.signalCode === null) service.kill();
+};
 const interrupt = code => {
   interrupted = code;
   controller.abort();
@@ -36,33 +36,77 @@ process.once('SIGINT', onInterrupt);
 process.once('SIGTERM', onTerminate);
 process.once('exit', stop);
 
-const lines = createInterface({input: service.stdout});
-let timer;
-const started = new Promise((resolve, reject) => {
-  service.once('error', reject);
-  service.once('exit', (code, signal) => reject(new Error(`试玩服务启动中止 (${signal ?? code})`)));
-  lines.on('line', line => {
-    if (line === `Game Design Lab: ${origin}`) resolve();
-  });
-  timer = setTimeout(() => reject(new Error('试玩服务启动超时')), 5000);
-});
-
 try {
-  await started;
+  const probe = createServer();
+  probe.listen(0, host);
+  await once(probe, 'listening');
+  const {port} = probe.address();
+  const closed = once(probe, 'close');
+  probe.close();
+  await closed;
+  if (controller.signal.aborted) throw new Error('验收中断');
+
+  origin = `http://${host}:${port}`;
+  const script = fileURLToPath(new URL('../tools/serve.mjs', import.meta.url));
+  service = spawn(process.execPath, [script], {
+    env: {...process.env, PORT: String(port)},
+    stdio: ['ignore', 'pipe', 'inherit'],
+    windowsHide: true,
+  });
+  finished = new Promise(done => service.once('close', done));
+  lines = createInterface({input: service.stdout});
+  await new Promise((resolve, reject) => {
+    service.once('error', reject);
+    service.once('exit', (code, signal) => reject(new Error(`试玩服务启动中止 (${signal ?? code})`)));
+    lines.on('line', line => {
+      if (line === `Game Design Lab: ${origin}`) resolve();
+    });
+    timer = setTimeout(() => reject(new Error('试玩服务启动超时')), 5000);
+  });
   clearTimeout(timer);
   console.log(`试玩服务已启动 ${origin}`);
-  const report = await verifyBrowser(origin, {signal: controller.signal});
-  process.exitCode = interrupted || (report.passed === report.results.length ? 0 : 1);
+  report = await verifyBrowser(origin, {signal: controller.signal});
 } catch (error) {
-  console.error(error.message);
-  process.exitCode = interrupted || 1;
+  runError = error.message;
+  console.error(runError);
 } finally {
   clearTimeout(timer);
-  lines.close();
+  lines?.close();
   stop();
-  await finished;
+  if (finished) {
+    await finished;
+    serviceClosed = true;
+    console.log(`试玩服务已关闭 ${origin}`);
+  }
   process.removeListener('exit', stop);
   process.removeListener('SIGINT', onInterrupt);
   process.removeListener('SIGTERM', onTerminate);
-  console.log(`试玩服务已关闭 ${origin}`);
+}
+if (!report) {
+  report = unstartedBrowserReport(runError);
+  for (const item of report.results) console.log(`[${item.status}] ${item.game} · ${item.scene}`);
+  console.log(`浏览器验收：0/${report.results.length} 通过，0 失败，${report.results.length} 未运行`);
+}
+
+const count = status => report.results.filter(result => result.status === status).length;
+const exitCode = interrupted || (runError || report.passed !== report.results.length ? 1 : 0);
+const payload = {
+  schema_version: 1,
+  status: exitCode === 0 ? 'PASS' : 'FAIL',
+  started_at: startedAt,
+  duration_ms: Math.round(performance.now() - begin),
+  exit_code: exitCode,
+  error: runError ?? report.setup_error ?? (interrupted ? '验收中断' : null),
+  summary: {passed: report.passed, failed: count('FAIL'), not_run: count('NOT_RUN')},
+  service: {origin: origin ?? null, closed: serviceClosed},
+  results: report.results,
+};
+process.exitCode = exitCode;
+try {
+  await mkdir(dirname(reportPath), {recursive: true});
+  await writeFile(reportPath, JSON.stringify(payload, null, 2) + '\n', {flag: 'wx'});
+  console.log(`JSON 报告 ${reportPath}`);
+} catch (error) {
+  console.error(`无法保存 JSON 报告：${error.message}`);
+  process.exitCode ||= 1;
 }
