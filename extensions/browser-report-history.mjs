@@ -254,12 +254,19 @@ const preview = document.getElementById('restore-preview');
 const previewItems = document.getElementById('restore-preview-items');
 const previewSummary = document.getElementById('restore-preview-summary');
 const confirmRestore = document.getElementById('confirm-restore');
+const restoreSearch = document.getElementById('restore-search');
+const restoreStatus = document.getElementById('restore-status');
+const restoreDuplicates = document.getElementById('restore-duplicates');
+const selectVisible = document.getElementById('select-visible-restores');
+const clearVisible = document.getElementById('clear-visible-restores');
+const restoreSelection = document.getElementById('restore-selection');
 let pendingRestore = null;
 
 function closeRestorePreview() {
   pendingRestore = null;
   previewItems.replaceChildren();
   preview.hidden = true;
+  restoreSearch.value = restoreStatus.value = restoreDuplicates.value = '';
   confirmRestore.disabled = true;
 }
 
@@ -268,8 +275,37 @@ function checkedItems() {
     checkbox => pendingRestore[Number(checkbox.value)]);
 }
 
+function visibleRecoverable() {
+  return [...previewItems.querySelectorAll('li:not([hidden]) input:not(:disabled)')];
+}
+
+function syncRestoreSelection() {
+  const visible = visibleRecoverable();
+  const selected = checkedItems().length;
+  selectVisible.disabled = !visible.some(checkbox => !checkbox.checked);
+  clearVisible.disabled = !visible.some(checkbox => checkbox.checked);
+  confirmRestore.disabled = !selected;
+  restoreSelection.textContent = '显示 ' + previewItems.querySelectorAll('li:not([hidden])').length
+    + ' / ' + pendingRestore.length + ' 项，已勾选 ' + selected + ' 项';
+}
+
+function filterRestorePreview() {
+  if (!pendingRestore) return;
+  const query = restoreSearch.value.trim().toLowerCase();
+  for (const item of previewItems.children) {
+    const checkbox = item.querySelector('input');
+    const entry = pendingRestore[Number(checkbox.value)];
+    const repetition = checkbox.disabled ? 'yes' : 'no';
+    item.hidden = !entry.info.path.toLowerCase().includes(query)
+      || (restoreStatus.value && restoreStatus.value !== entry.info.status)
+      || (restoreDuplicates.value && restoreDuplicates.value !== repetition);
+  }
+  syncRestoreSelection();
+}
+
 function renderRestorePreview() {
   if (!pendingRestore) return;
+  const checked = new Set(checkedItems().map(entry => entry.fingerprint));
   previewItems.replaceChildren();
   const seen = new Set(fingerprints.keys());
   try {
@@ -288,6 +324,7 @@ function renderRestorePreview() {
     checkbox.type = 'checkbox';
     checkbox.value = String(index);
     checkbox.disabled = duplicate;
+    checkbox.checked = !duplicate && checked.has(entry.fingerprint);
     const description = document.createElement('span');
     description.textContent = entry.info.path + ' · ' + entry.info.status + (duplicate ? ' · 重复（跳过）' : ' · 可恢复');
     label.append(checkbox, description);
@@ -295,13 +332,20 @@ function renderRestorePreview() {
     previewItems.append(item);
   }
   previewSummary.textContent = (pendingRestore.length - duplicates) + ' 项可恢复，' + duplicates + ' 项重复';
-  confirmRestore.disabled = true;
+  filterRestorePreview();
   preview.hidden = false;
 }
 
-previewItems.addEventListener('change', () => {
-  confirmRestore.disabled = !checkedItems().length;
-});
+previewItems.addEventListener('change', syncRestoreSelection);
+restoreSearch.addEventListener('input', filterRestorePreview);
+restoreStatus.addEventListener('change', filterRestorePreview);
+restoreDuplicates.addEventListener('change', filterRestorePreview);
+for (const [button, checked] of [[selectVisible, true], [clearVisible, false]]) {
+  button.addEventListener('click', () => {
+    for (const checkbox of visibleRecoverable()) checkbox.checked = checked;
+    syncRestoreSelection();
+  });
+}
 document.getElementById('cancel-restore').addEventListener('click', closeRestorePreview);
 confirmRestore.addEventListener('click', () => {
   if (!pendingRestore) return;
@@ -492,6 +536,10 @@ a:focus-visible { outline: 3px solid #307257; }
 #restore-preview { margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
 #restore-preview legend { font-weight: 700; }
 #restore-preview-items { padding: 0; list-style: none; }
+#restore-filters { margin-top: 10px; }
+#restore-filters select, #restore-filters input {
+  color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; box-sizing: border-box;
+}
 #restore-preview-items label { display: flex; gap: 6px; align-items: start; padding: 4px 0; overflow-wrap: anywhere; }
 .import-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .import-actions label { display: grid; gap: 4px; max-width: 100%; min-width: 0; font-size: .9rem; }
@@ -530,6 +578,20 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <fieldset id="restore-preview" hidden>
 <legend>备份预览</legend>
 <p id="restore-preview-summary" role="status"></p>
+<div id="restore-filters" class="import-actions" role="group" aria-label="备份预览筛选">
+<label>搜索报告名<input id="restore-search" type="search"></label>
+<label>备份通过状态<select id="restore-status">
+<option value="">全部状态</option><option value="PASS">全通过</option><option value="FAIL">未通过</option>
+</select></label>
+<label>重复状态<select id="restore-duplicates">
+<option value="">全部条目</option><option value="no">可恢复</option><option value="yes">重复</option>
+</select></label>
+</div>
+<p id="restore-selection" role="status"></p>
+<div class="import-actions">
+<button type="button" id="select-visible-restores" disabled>全选可见项</button>
+<button type="button" id="clear-visible-restores" disabled>取消勾选可见项</button>
+</div>
 <ul id="restore-preview-items"></ul>
 <button type="button" id="confirm-restore" disabled>恢复所选</button>
 <button type="button" id="cancel-restore">取消预览</button>
