@@ -485,10 +485,13 @@ document.getElementById('export-batches-json').addEventListener('click', () => {
     'application/json;charset=utf-8', 'browser-restore-history.json');
 });
 document.getElementById('export-batches-html').addEventListener('click', () => {
-  const report = restoreHistoryExport();
-  const {doc, main} = createReportDocument('备份恢复历史');
+  downloadRestoreHistoryHtml(restoreHistoryExport(), '备份恢复历史', 'browser-restore-history.html');
+});
+
+function downloadRestoreHistoryHtml(report, title, filename, searchLabel = '报告名', itemLabel = '新增报告') {
+  const {doc, main} = createReportDocument(title);
   const {report_name, date_from_utc, date_to_utc, undo_status} = report.filters;
-  addText(main, 'p', '报告名 ' + (report_name || '全部') + ' · UTC 日期 '
+  addText(main, 'p', searchLabel + ' ' + (report_name || '全部') + ' · UTC 日期 '
     + (date_from_utc || '不限') + ' 至 ' + (date_to_utc || '不限') + ' · 撤销状态 '
     + ({pending: '未撤销', undone: '已撤销'}[undo_status] || '全部'));
   addText(main, 'p', '导出 ' + report.matched_batches + ' / ' + report.total_batches + ' 批');
@@ -498,25 +501,26 @@ document.getElementById('export-batches-html').addEventListener('click', () => {
     const section = main.appendChild(doc.createElement('section'));
     section.className = 'restore-export-batch';
     addText(section, 'h2', restoreBatchTitle(batch));
-    appendRestoreBatchDetails(section, batch);
+    appendRestoreBatchDetails(section, batch, itemLabel);
   }
-  downloadReportDocument(doc, 'browser-restore-history.html');
-});
+  downloadReportDocument(doc, filename);
+}
 
 function restoreBatchTitle(batch) {
   return '批次 ' + batch.number + ' · ' + (batch.started_at || '旧版恢复记录');
 }
 
-function appendRestoreBatchDetails(section, batch) {
+function appendRestoreBatchDetails(section, batch, itemLabel = '新增报告') {
   const doc = section.ownerDocument;
-  for (const [label, names] of [['已恢复', batch.restored], ['已跳过', batch.skipped]]) {
+  const skipped = batch.skipped.map(item => typeof item === 'string' ? item : item.name + ' · ' + item.reason);
+  for (const [label, names] of [['已恢复', batch.restored], ['已跳过', skipped]]) {
     addText(section, 'h3', label + ' ' + names.length + ' 份');
     const list = section.appendChild(doc.createElement('ul'));
     for (const item of names.length ? names : ['无']) addText(list, 'li', item);
   }
   addText(section, 'h3', '撤销明细');
   addText(section, 'p', batch.undone_count === null ? '未撤销' : '已撤销 · 移除 '
-    + batch.undone_count + ' 份新增报告' + (batch.undone_at ? ' · ' + batch.undone_at : ''));
+    + batch.undone_count + ' 份' + itemLabel + (batch.undone_at ? ' · ' + batch.undone_at : ''));
 }
 
 const historyFile = document.getElementById('restore-history-file');
@@ -769,9 +773,7 @@ function selectedHistoryViewRestore() {
   return historyViewRestores.find(batch => batch.id === historyViewRestoreChoice.value);
 }
 
-function renderHistoryViewRestoreHistory(preferredId = historyViewRestoreChoice.value) {
-  historyViewRestoreResult.hidden = !historyViewRestores.length;
-  historyViewRestoreChoice.replaceChildren();
+function filteredHistoryViewRestores() {
   const filters = Object.fromEntries(new FormData(historyViewBatchFilters));
   filters.report_name = filters.report_name.trim();
   const ordered = historyViewRestores.map((batch, index) => {
@@ -779,6 +781,35 @@ function renderHistoryViewRestoreHistory(preferredId = historyViewRestoreChoice.
     return {...batch, number: index + 1, timestamp: Number.isFinite(timestamp) ? timestamp : -Infinity};
   }).sort((a, b) => b.timestamp - a.timestamp || b.number - a.number);
   const {batches, invalidRange} = filterRestoreBatches(ordered, filters, item => item.name);
+  return {filters, invalidRange, batches: batches.map(({timestamp, ...batch}) => batch)};
+}
+
+function historyViewRestoreExport() {
+  const {filters, invalidRange, batches} = filteredHistoryViewRestores();
+  return {
+    schema_version: 1,
+    kind: 'browser-report-restore-view-history',
+    filters,
+    invalid_date_range: invalidRange,
+    total_batches: historyViewRestores.length,
+    matched_batches: batches.length,
+    batches,
+  };
+}
+
+document.getElementById('export-restore-view-batches-json').addEventListener('click', () => {
+  download(JSON.stringify(historyViewRestoreExport(), null, 2) + String.fromCharCode(10),
+    'application/json;charset=utf-8', 'browser-restore-view-history.json');
+});
+document.getElementById('export-restore-view-batches-html').addEventListener('click', () => {
+  downloadRestoreHistoryHtml(historyViewRestoreExport(), '查看记录恢复历史', 'browser-restore-view-history.html',
+    '记录名', '只读查看记录');
+});
+
+function renderHistoryViewRestoreHistory(preferredId = historyViewRestoreChoice.value) {
+  historyViewRestoreResult.hidden = !historyViewRestores.length;
+  historyViewRestoreChoice.replaceChildren();
+  const {batches, invalidRange} = filteredHistoryViewRestores();
   for (const batch of batches) {
     const option = document.createElement('option');
     option.value = batch.id;
@@ -1316,6 +1347,10 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <button type="button" id="clear-restore-view-batch-filters">清空批次筛选</button>
 </form>
 <p id="restore-view-batch-filter-status" role="status"></p>
+<div class="import-actions">
+<button type="button" id="export-restore-view-batches-html">导出查看批次 HTML</button>
+<button type="button" id="export-restore-view-batches-json">导出查看批次 JSON</button>
+</div>
 <label>恢复批次<select id="restore-view-batch-choice"></select></label>
 <div id="restore-view-batch-details" hidden>
 <h4>已恢复</h4>
