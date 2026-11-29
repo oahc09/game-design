@@ -529,6 +529,10 @@ const historyViewChoice = document.getElementById('restore-history-view-choice')
 const historyViewBackup = document.getElementById('backup-restore-history-views');
 const historyViewRestore = document.getElementById('restore-history-view-backup');
 const historyViewBackupKind = 'browser-report-restore-view-backup';
+const historyViewPreview = document.getElementById('restore-view-preview');
+const historyViewPreviewItems = document.getElementById('restore-view-preview-items');
+const historyViewConfirm = document.getElementById('confirm-restore-views');
+let pendingHistoryViews = null;
 let historyViews = [];
 let historyView = null;
 
@@ -634,6 +638,7 @@ historyFile.addEventListener('change', async () => {
   const {added, duplicates, selected} = mergeHistoryViews(results.filter(view => view.batches));
   const messages = historyViewMessages('已导入', added, duplicates);
   if (invalid.length) messages.push('无法打开 ' + invalid.map(view => view.name).join('、') + '，请选择版本 1 的恢复历史 JSON');
+  if (pendingHistoryViews) renderHistoryViewPreview();
   if (selected) saveHistoryViews(messages.join(' · '));
   else historyFileStatus.textContent = messages.join(' · ');
 });
@@ -674,9 +679,69 @@ historyViewBackup.addEventListener('click', () => {
     'application/json;charset=utf-8', 'browser-restore-history-views-backup.json');
 });
 
+function closeHistoryViewPreview() {
+  pendingHistoryViews = null;
+  historyViewPreview.hidden = true;
+  historyViewPreviewItems.replaceChildren();
+  historyViewConfirm.disabled = true;
+}
+
+function renderHistoryViewPreview() {
+  const checked = new Set([...historyViewPreviewItems.querySelectorAll('input:checked')].map(input => input.value));
+  const known = new Set(historyViews.map(view => historyViewFingerprint(view.batches)));
+  let recoverable = 0;
+  historyViewPreviewItems.replaceChildren();
+  for (const [index, view] of pendingHistoryViews.entries()) {
+    const fingerprint = historyViewFingerprint(view.batches);
+    const duplicate = known.has(fingerprint);
+    known.add(fingerprint);
+    if (!duplicate) recoverable++;
+
+    const item = historyViewPreviewItems.appendChild(document.createElement('li'));
+    const label = item.appendChild(document.createElement('label'));
+    const input = label.appendChild(document.createElement('input'));
+    input.type = 'checkbox';
+    input.value = String(index);
+    input.disabled = duplicate;
+    input.checked = !duplicate && checked.has(input.value);
+    addText(label, 'span', view.name + (duplicate ? ' · 重复' : ' · 可恢复'));
+
+    const {report_name, date_from_utc, date_to_utc, undo_status} = view.filters;
+    const undo = undo_status === 'pending' ? '未撤销' : undo_status === 'undone' ? '已撤销' : '全部';
+    addText(item, 'small', '报告名 ' + (report_name || '全部') + ' · UTC 日期 '
+      + (date_from_utc || '不限') + ' 至 ' + (date_to_utc || '不限') + ' · 撤销状态 ' + undo);
+  }
+  document.getElementById('restore-view-preview-summary').textContent = '可恢复 ' + recoverable + ' 份 · 重复 '
+    + (pendingHistoryViews.length - recoverable) + ' 份';
+  historyViewConfirm.disabled = !historyViewPreviewItems.querySelector('input:checked');
+  historyViewPreview.hidden = false;
+}
+
+historyViewPreviewItems.addEventListener('change', () => {
+  historyViewConfirm.disabled = !historyViewPreviewItems.querySelector('input:checked');
+});
+
+historyViewConfirm.addEventListener('click', () => {
+  if (!pendingHistoryViews) return;
+  const selectedViews = [...historyViewPreviewItems.querySelectorAll('input:checked:not(:disabled)')]
+    .map(input => pendingHistoryViews[Number(input.value)]);
+  if (!selectedViews.length) return;
+  const {added, duplicates} = mergeHistoryViews(selectedViews);
+  closeHistoryViewPreview();
+  saveHistoryViews(historyViewMessages('已恢复', added, duplicates).join(' · '));
+  historyViewChoice.focus();
+});
+
+document.getElementById('cancel-restore-views').addEventListener('click', () => {
+  closeHistoryViewPreview();
+  historyViewRestore.focus();
+  historyFileStatus.textContent = '已取消查看记录恢复';
+});
+
 historyViewRestore.addEventListener('change', async () => {
   const file = historyViewRestore.files[0];
   if (!file) return;
+  closeHistoryViewPreview();
   try {
     const backup = JSON.parse(await file.text());
     if (historyViewRestore.files[0] !== file) return;
@@ -686,9 +751,9 @@ historyViewRestore.addEventListener('change', async () => {
         && Object.values(view.filters).every(value => typeof value === 'string'))) {
       throw new Error('需要版本 1 的查看记录备份 JSON');
     }
-    const {added, duplicates, selected} = mergeHistoryViews(backup.views);
-    if (selected) saveHistoryViews(historyViewMessages('已恢复', added, duplicates).join(' · '));
-    else historyFileStatus.textContent = '备份中没有查看记录';
+    pendingHistoryViews = backup.views;
+    renderHistoryViewPreview();
+    historyFileStatus.textContent = '正在预览 ' + file.name;
   } catch (error) {
     if (historyViewRestore.files[0] === file) historyFileStatus.textContent = '无法恢复 ' + file.name + ' · ' + error.message;
   } finally {
@@ -709,6 +774,7 @@ document.getElementById('close-restore-history-view').addEventListener('click', 
   historyFileStatus.textContent = '已移除 ' + historyView.name;
   historyViews = remaining;
   showHistoryView(next);
+  if (pendingHistoryViews) renderHistoryViewPreview();
   (next ? historyViewChoice : historyFile).focus();
 });
 
@@ -959,9 +1025,10 @@ a:focus-visible { outline: 3px solid #307257; }
 #imported-reports span { overflow-wrap: anywhere; min-width: 0; }
 #imported-reports button { flex-shrink: 0; }
 #import-management button:disabled { opacity: .55; }
-#restore-preview, #restore-history, #restore-history-file-panel { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
-#restore-preview legend, #restore-history legend, #restore-history-file-panel legend { font-weight: 700; }
-#restore-preview-items { padding: 0; list-style: none; }
+#restore-preview, #restore-history, #restore-history-file-panel, #restore-view-preview { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
+#restore-preview legend, #restore-history legend, #restore-history-file-panel legend, #restore-view-preview legend { font-weight: 700; }
+#restore-preview-items, #restore-view-preview-items { padding: 0; list-style: none; }
+#restore-view-preview-items li { margin: 8px 0; overflow-wrap: anywhere; }
 #restore-filters { margin-top: 10px; }
 #restore-filters select, #restore-filters input {
   color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; box-sizing: border-box;
@@ -974,7 +1041,7 @@ a:focus-visible { outline: 3px solid #307257; }
 #restore-history-file-status { overflow-wrap: anywhere; }
 .restore-export-batch { background: #fcfefa; border: 1px solid #d4e2d7; border-radius: 6px; padding: 12px; margin-top: 12px; overflow-wrap: anywhere; }
 .restore-export-batch h2 { margin-top: 0; }
-#restore-preview-items label { display: flex; gap: 6px; align-items: start; padding: 4px 0; overflow-wrap: anywhere; }
+#restore-preview-items label, #restore-view-preview-items label { display: flex; gap: 6px; align-items: start; padding: 4px 0; overflow-wrap: anywhere; }
 .import-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .import-actions label { display: grid; gap: 4px; max-width: 100%; min-width: 0; font-size: .9rem; }
 .import-actions input { max-width: 100%; font: inherit; }
@@ -1061,6 +1128,13 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <label>恢复查看记录备份<input type="file" id="restore-history-view-backup" accept=".json,application/json"></label>
 </div>
 <p id="restore-history-file-status" role="status"></p>
+<fieldset id="restore-view-preview" hidden>
+<legend>查看记录备份预览</legend>
+<p id="restore-view-preview-summary" role="status"></p>
+<ul id="restore-view-preview-items"></ul>
+<button type="button" id="confirm-restore-views" disabled>恢复勾选记录</button>
+<button type="button" id="cancel-restore-views">取消预览</button>
+</fieldset>
 <div id="restore-history-viewer" hidden>
 <div class="import-actions">
 <label>查看记录<select id="restore-history-view-choice"></select></label>
