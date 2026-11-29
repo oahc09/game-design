@@ -432,12 +432,12 @@ function filteredRestoreHistory() {
   return {filters, ...filterRestoreBatches(batches, filters)};
 }
 
-function filterRestoreBatches(records, filters) {
+function filterRestoreBatches(records, filters, skippedName = item => item.replace(/ · (重复|未勾选)$/, '')) {
   const {report_name, date_from_utc: from, date_to_utc: to, undo_status: undo} = filters;
   const invalidRange = Boolean(from && to && from > to);
   const query = report_name.toLowerCase();
   const batches = invalidRange ? [] : records.filter(batch => {
-    const names = [...batch.restored, ...batch.skipped.map(item => item.replace(/ · (重复|未勾选)$/, ''))];
+    const names = [...batch.restored, ...batch.skipped.map(skippedName)];
     const timestamp = Date.parse(batch.started_at);
     const date = Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : '';
     const undoStatus = batch.undone_count === null ? 'pending' : 'undone';
@@ -539,6 +539,7 @@ const historyViewClearVisible = document.getElementById('clear-visible-restore-v
 const historyViewRestoreResult = document.getElementById('restore-view-result');
 const historyViewUndo = document.getElementById('undo-restore-views');
 const historyViewRestoreChoice = document.getElementById('restore-view-batch-choice');
+const historyViewBatchFilters = document.getElementById('restore-view-batch-filters');
 let historyViewRestores = [];
 let pendingHistoryViews = null;
 let historyViews = [];
@@ -771,21 +772,34 @@ function selectedHistoryViewRestore() {
 function renderHistoryViewRestoreHistory(preferredId = historyViewRestoreChoice.value) {
   historyViewRestoreResult.hidden = !historyViewRestores.length;
   historyViewRestoreChoice.replaceChildren();
-  for (let index = historyViewRestores.length - 1; index >= 0; index--) {
-    const batch = historyViewRestores[index];
+  const filters = Object.fromEntries(new FormData(historyViewBatchFilters));
+  filters.report_name = filters.report_name.trim();
+  const ordered = historyViewRestores.map((batch, index) => {
+    const timestamp = Date.parse(batch.started_at);
+    return {...batch, number: index + 1, timestamp: Number.isFinite(timestamp) ? timestamp : -Infinity};
+  }).sort((a, b) => b.timestamp - a.timestamp || b.number - a.number);
+  const {batches, invalidRange} = filterRestoreBatches(ordered, filters, item => item.name);
+  for (const batch of batches) {
     const option = document.createElement('option');
     option.value = batch.id;
-    option.textContent = (index + 1) + ' · ' + (batch.started_at || '旧版恢复记录')
+    option.textContent = batch.number + ' · ' + (batch.started_at || '旧版恢复记录')
       + ' · 恢复 ' + batch.restored.length + ' 份' + (batch.undone_count === null ? '' : ' · 已撤销');
     historyViewRestoreChoice.add(option);
   }
-  if (historyViewRestores.some(batch => batch.id === preferredId)) historyViewRestoreChoice.value = preferredId;
+  if (batches.some(batch => batch.id === preferredId)) historyViewRestoreChoice.value = preferredId;
+  historyViewRestoreChoice.disabled = !batches.length;
+  document.getElementById('restore-view-batch-filter-status').textContent = invalidRange ? '开始日期不能晚于结束日期'
+    : batches.length ? '显示 ' + batches.length + ' / ' + historyViewRestores.length + ' 批' : '没有符合条件的批次';
   renderHistoryViewRestoreResult();
 }
 
 function renderHistoryViewRestoreResult() {
   const result = selectedHistoryViewRestore();
-  if (!result) return;
+  document.getElementById('restore-view-batch-details').hidden = !result;
+  if (!result) {
+    historyViewUndo.disabled = true;
+    return;
+  }
   const {id, restored, skipped, undone_count} = result;
   const groups = [
     ['restore-view-result-added', restored],
@@ -803,6 +817,12 @@ function renderHistoryViewRestoreResult() {
 }
 
 historyViewRestoreChoice.addEventListener('change', renderHistoryViewRestoreResult);
+historyViewBatchFilters.addEventListener('input', () => renderHistoryViewRestoreHistory());
+historyViewBatchFilters.addEventListener('submit', event => event.preventDefault());
+document.getElementById('clear-restore-view-batch-filters').addEventListener('click', () => {
+  historyViewBatchFilters.reset();
+  renderHistoryViewRestoreHistory();
+});
 
 historyViewConfirm.addEventListener('click', () => {
   if (!pendingHistoryViews) return;
@@ -833,7 +853,7 @@ historyViewConfirm.addEventListener('click', () => {
   closeHistoryViewPreview();
   renderHistoryViewRestoreHistory(result.id);
   historyFileStatus.textContent = '已恢复 ' + added.length + ' 份 · 跳过 ' + result.skipped.length + ' 份';
-  historyViewUndo.focus();
+  (historyViewUndo.disabled ? historyViewBatchFilters.elements.report_name : historyViewUndo).focus();
 });
 
 historyViewUndo.addEventListener('click', () => {
@@ -857,7 +877,7 @@ historyViewUndo.addEventListener('click', () => {
   if (pendingHistoryViews) renderHistoryViewPreview();
   renderHistoryViewRestoreHistory(batch.id);
   historyFileStatus.textContent = '已撤销所选查看记录恢复批次';
-  historyViewRestoreChoice.focus();
+  (historyViewRestoreChoice.disabled ? historyViewBatchFilters.elements.report_name : historyViewRestoreChoice).focus();
 });
 
 document.getElementById('cancel-restore-views').addEventListener('click', () => {
@@ -1174,7 +1194,7 @@ a:focus-visible { outline: 3px solid #307257; }
 #restore-result li, #restore-view-result li { overflow-wrap: anywhere; }
 #restore-history label, #restore-history-file-panel label { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
 #restore-history select, #restore-history input, #restore-history-file-panel input, #restore-history-file-panel select { min-width: 0; max-width: 100%; font: inherit; }
-#batch-filters, #restore-history-viewer-filters { margin: 8px 0; }
+#batch-filters, #restore-history-viewer-filters, #restore-view-batch-filters { margin: 8px 0; }
 #restore-history-view-choice { width: min(100%, 28rem); }
 #restore-history-file-status { overflow-wrap: anywhere; }
 .restore-export-batch { background: #fcfefa; border: 1px solid #d4e2d7; border-radius: 6px; padding: 12px; margin-top: 12px; overflow-wrap: anywhere; }
@@ -1286,14 +1306,25 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 </fieldset>
 <fieldset id="restore-view-result" hidden>
 <legend>查看记录恢复历史</legend>
+<form id="restore-view-batch-filters" class="import-actions" aria-label="查看记录恢复批次筛选">
+<label>搜索记录名<input name="report_name" type="search"></label>
+<label>开始日期（UTC）<input name="date_from_utc" type="date"></label>
+<label>结束日期（UTC）<input name="date_to_utc" type="date"></label>
+<label>撤销状态<select name="undo_status">
+<option value="">全部状态</option><option value="pending">未撤销</option><option value="undone">已撤销</option>
+</select></label>
+<button type="button" id="clear-restore-view-batch-filters">清空批次筛选</button>
+</form>
+<p id="restore-view-batch-filter-status" role="status"></p>
 <label>恢复批次<select id="restore-view-batch-choice"></select></label>
+<div id="restore-view-batch-details" hidden>
 <h4>已恢复</h4>
 <ul id="restore-view-result-added"></ul>
 <h4>已跳过</h4>
 <ul id="restore-view-result-skipped"></ul>
 <button type="button" id="undo-restore-views" disabled>撤销所选查看记录恢复批次</button>
 <p id="restore-view-undo-status" role="status"></p>
-</fieldset>
+</div></fieldset>
 <div id="restore-history-viewer" hidden>
 <div class="import-actions">
 <label>查看记录<select id="restore-history-view-choice"></select></label>
