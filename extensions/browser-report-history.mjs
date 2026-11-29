@@ -536,6 +536,9 @@ const historyViewPreviewSearch = document.getElementById('restore-view-preview-s
 const historyViewPreviewDuplicates = document.getElementById('restore-view-preview-duplicates');
 const historyViewSelectVisible = document.getElementById('select-visible-restore-views');
 const historyViewClearVisible = document.getElementById('clear-visible-restore-views');
+const historyViewRestoreResult = document.getElementById('restore-view-result');
+const historyViewUndo = document.getElementById('undo-restore-views');
+let latestHistoryViewRestore = null;
 let pendingHistoryViews = null;
 let historyViews = [];
 let historyView = null;
@@ -573,9 +576,9 @@ function showHistoryView(view) {
   renderViewedBatches();
 }
 
-function writeHistoryViews(views, selected) {
-  if (!views.length) localStorage.removeItem(historyViewerKey);
-  else localStorage.setItem(historyViewerKey, JSON.stringify({views, selected: views.indexOf(selected)}));
+function writeHistoryViews(views, selected, restore = latestHistoryViewRestore) {
+  if (!views.length && !restore) localStorage.removeItem(historyViewerKey);
+  else localStorage.setItem(historyViewerKey, JSON.stringify({views, selected: views.indexOf(selected), restore}));
 }
 
 function saveHistoryViews(message) {
@@ -760,15 +763,74 @@ for (const [button, checked] of [[historyViewSelectVisible, true], [historyViewC
   });
 }
 
+function renderHistoryViewRestoreResult() {
+  const result = latestHistoryViewRestore;
+  historyViewRestoreResult.hidden = !result;
+  if (!result) return;
+  const {id, restored, skipped, undone_count} = result;
+  const groups = [
+    ['restore-view-result-added', restored],
+    ['restore-view-result-skipped', skipped.map(({name, reason}) => name + ' · ' + reason)],
+  ];
+  for (const [listId, names] of groups) {
+    const list = document.getElementById(listId);
+    list.replaceChildren();
+    for (const name of names.length ? names : ['无']) addText(list, 'li', name);
+  }
+  historyViewUndo.disabled = undone_count !== null || !historyViews.some(view => view.restore_id === id);
+  document.getElementById('restore-view-undo-status').textContent = undone_count === null
+    ? '' : '已撤销，移除 ' + undone_count + ' 份只读查看记录';
+}
+
 historyViewConfirm.addEventListener('click', () => {
   if (!pendingHistoryViews) return;
-  const selectedViews = [...historyViewPreviewItems.querySelectorAll('input:checked:not(:disabled)')]
-    .map(input => pendingHistoryViews[Number(input.value)]);
-  if (!selectedViews.length) return;
-  const {added, duplicates} = mergeHistoryViews(selectedViews);
+  const result = {id: crypto.randomUUID(), restored: [], skipped: [], undone_count: null};
+  const added = [];
+  for (const input of historyViewPreviewItems.querySelectorAll('input')) {
+    const {name, batches, filters} = pendingHistoryViews[Number(input.value)];
+    if (input.disabled || !input.checked) {
+      result.skipped.push({name, reason: input.disabled ? '重复' : '未勾选'});
+    } else {
+      result.restored.push(name);
+      added.push({name, batches, filters, restore_id: result.id});
+    }
+  }
+  if (!added.length) return;
+  const views = [...historyViews, ...added];
+  const selected = added.at(-1);
+  try {
+    writeHistoryViews(views, selected, result);
+  } catch {
+    historyFileStatus.textContent = '浏览器无法保存恢复结果，可重试';
+    return;
+  }
+  latestHistoryViewRestore = result;
+  historyViews = views;
+  showHistoryView(selected);
   closeHistoryViewPreview();
-  saveHistoryViews(historyViewMessages('已恢复', added, duplicates).join(' · '));
-  historyViewChoice.focus();
+  renderHistoryViewRestoreResult();
+  historyFileStatus.textContent = '已恢复 ' + added.length + ' 份 · 跳过 ' + result.skipped.length + ' 份';
+  historyViewUndo.focus();
+});
+
+historyViewUndo.addEventListener('click', () => {
+  if (historyViewUndo.disabled || !latestHistoryViewRestore) return;
+  const views = historyViews.filter(view => view.restore_id !== latestHistoryViewRestore.id);
+  const selected = views.includes(historyView) ? historyView : views.at(-1) ?? null;
+  const result = {...latestHistoryViewRestore, undone_count: historyViews.length - views.length};
+  try {
+    writeHistoryViews(views, selected, result);
+  } catch {
+    historyFileStatus.textContent = '浏览器无法保存撤销结果，可重试';
+    return;
+  }
+  latestHistoryViewRestore = result;
+  historyViews = views;
+  showHistoryView(selected);
+  if (pendingHistoryViews) renderHistoryViewPreview();
+  renderHistoryViewRestoreResult();
+  historyFileStatus.textContent = '已撤销最近一次查看记录恢复';
+  (selected ? historyViewChoice : historyViewRestore).focus();
 });
 
 document.getElementById('cancel-restore-views').addEventListener('click', () => {
@@ -813,6 +875,7 @@ document.getElementById('close-restore-history-view').addEventListener('click', 
   historyFileStatus.textContent = '已移除 ' + historyView.name;
   historyViews = remaining;
   showHistoryView(next);
+  renderHistoryViewRestoreResult();
   if (pendingHistoryViews) renderHistoryViewPreview();
   (next ? historyViewChoice : historyFile).focus();
 });
@@ -823,6 +886,15 @@ try {
     const views = Array.isArray(saved?.views) ? saved.views : [saved];
     if (!views.every(view => typeof view?.name === 'string' && validViewedBatches(view.batches))) throw new Error();
     historyViews = views;
+    const result = saved.restore;
+    if (typeof result?.id === 'string'
+      && Array.isArray(result.restored) && result.restored.every(name => typeof name === 'string')
+      && Array.isArray(result.skipped) && result.skipped.every(item => typeof item?.name === 'string'
+        && ['重复', '未勾选'].includes(item.reason))
+      && (result.undone_count === null || Number.isSafeInteger(result.undone_count) && result.undone_count >= 0)) {
+      latestHistoryViewRestore = result;
+      renderHistoryViewRestoreResult();
+    }
     const selected = views[saved.selected] ?? views[0];
     if (selected) {
       showHistoryView(selected);
@@ -1064,15 +1136,15 @@ a:focus-visible { outline: 3px solid #307257; }
 #imported-reports span { overflow-wrap: anywhere; min-width: 0; }
 #imported-reports button { flex-shrink: 0; }
 #import-management button:disabled { opacity: .55; }
-#restore-preview, #restore-history, #restore-history-file-panel, #restore-view-preview { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
-#restore-preview legend, #restore-history legend, #restore-history-file-panel legend, #restore-view-preview legend { font-weight: 700; }
+#restore-preview, #restore-history, #restore-history-file-panel, #restore-view-preview, #restore-view-result { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
+#restore-preview legend, #restore-history legend, #restore-history-file-panel legend, #restore-view-preview legend, #restore-view-result legend { font-weight: 700; }
 #restore-preview-items, #restore-view-preview-items { padding: 0; list-style: none; }
 #restore-view-preview-items li { margin: 8px 0; overflow-wrap: anywhere; }
 #restore-filters { margin-top: 10px; }
 #restore-filters select, #restore-filters input {
   color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; box-sizing: border-box;
 }
-#restore-result li { overflow-wrap: anywhere; }
+#restore-result li, #restore-view-result li { overflow-wrap: anywhere; }
 #restore-history label, #restore-history-file-panel label { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
 #restore-history select, #restore-history input, #restore-history-file-panel input, #restore-history-file-panel select { min-width: 0; max-width: 100%; font: inherit; }
 #batch-filters, #restore-history-viewer-filters { margin: 8px 0; }
@@ -1184,6 +1256,15 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <ul id="restore-view-preview-items"></ul>
 <button type="button" id="confirm-restore-views" disabled>恢复勾选记录</button>
 <button type="button" id="cancel-restore-views">取消预览</button>
+</fieldset>
+<fieldset id="restore-view-result" hidden>
+<legend>最近一次查看记录恢复结果</legend>
+<h4>已恢复</h4>
+<ul id="restore-view-result-added"></ul>
+<h4>已跳过</h4>
+<ul id="restore-view-result-skipped"></ul>
+<button type="button" id="undo-restore-views" disabled>撤销最近一次查看记录恢复</button>
+<p id="restore-view-undo-status" role="status"></p>
 </fieldset>
 <div id="restore-history-viewer" hidden>
 <div class="import-actions">
