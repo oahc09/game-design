@@ -108,3 +108,17 @@ node extensions/compare-browser-reports.mjs output/browser-check/baseline.json o
 在「查看导出的恢复历史」可打开本机备份恢复历史或只读查看记录恢复历史导出的 JSON。可按报告或记录名、UTC 日期和撤销状态筛选并展开批次明细。可查看的范围以文件中的批次为准。可一次选择多份 JSON。页面按批次内容去重，同一份内容改名后再次导入仍只保留一条。浏览器为当前历史首页保存所选查看记录及每份文件的筛选条件，刷新后可切换查看。点击「移除所选查看记录」可单独清除当前文件的查看记录。
 
 点击「备份查看记录」可将所有只读查看记录及各自的筛选条件保存到一个 JSON。在「恢复查看记录备份」打开该文件可预览可恢复项、重复项及各自的筛选条件。可按记录名和重复状态筛选，并批量勾选或取消勾选当前可见的可恢复项。切换筛选时保留已有勾选，只有点击「恢复勾选记录」才会合并。重复项不可选，保留本机已有的筛选条件。确认后可在「查看记录恢复历史」逐批查看新增记录、跳过原因和撤销结果。批次按恢复时间倒序显示，可组合搜索恢复项或跳过项的记录名、UTC 日期范围（含起止日期）和撤销状态。没有时间的旧版批次排在最后，设置日期范围时不会显示。点击「撤销所选查看记录恢复批次」只移除该批新增且仍在列表中的只读记录。历史和撤销结果在刷新后仍可查看。点击「导出查看批次 HTML」或「导出查看批次 JSON」可离线保存当前筛选条件、匹配批次及其恢复项、跳过原因和撤销结果。
+
+### 从干净报告目录复跑
+
+在已安装 Playwright 和 Chromium 的环境中，从仓库根目录运行。每次生成新的报告目录。
+
+```powershell
+$checkDir = "output/browser-check/clean-$([guid]::NewGuid().ToString('N'))"
+node extensions/run-browser-check.mjs --report "$checkDir/run.json"
+if ($LASTEXITCODE -ne 0) { throw '八场景验收失败，请查看报告' }
+node extensions/verify-browser-history.mjs "$checkDir/run.json"
+if ($LASTEXITCODE -ne 0) { throw '离线历史回归失败' }
+```
+
+打开该目录的 `history.html` 可查看验收记录和报告链接。离线回归在独立临时目录和断网浏览器上下文中运行，验证筛选导出、HTML 与 JSON 离线打开、JSON 回读、选择性恢复、指定批次撤销及刷新后保留。脚本同时比对源报告和本机批次存储。此流程属于工程回归，正式 M7 仍为 `BLOCKED`，trials 为 0。
