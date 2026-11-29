@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>卡牌对决</title><link rel="stylesheet" href="../demo.css"></head>
+<body><main>
+<header><h1>卡牌对决</h1><button id="restart">重开</button></header>
+<p>双人同屏轮流操作。把对手的生命降到 0 即可获胜。</p>
+<canvas width="760" height="190" tabindex="0" aria-label="卡牌对决双方状态"></canvas>
+<p id="status" role="status"></p>
+<div class="controls">
+  <button id="reveal" hidden>查看手牌</button>
+  <button id="draw">抽牌</button><button id="pass">结束回合</button>
+</div>
+<div id="hand" aria-label="当前玩家的手牌"></div>
+<script type="module" src="./play.mjs"></script>
+</main></body></html>

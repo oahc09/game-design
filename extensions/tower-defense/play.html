@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>塔防</title><link rel="stylesheet" href="../demo.css"></head>
+<body><main>
+<header><h1>塔防</h1><button id="restart">重开</button></header>
+<p>在路线旁布塔，守住出口直到所有波次结束。</p>
+<canvas width="760" height="340" tabindex="0" aria-label="塔防摆塔网格" aria-describedby="controls"></canvas>
+<p id="status" role="status"></p>
+<div class="controls" id="controls"><button id="start">开始波次</button><span>点击空地放置，或用方向键与 Enter。R 重开 · F 全屏</span></div>
+<script type="module" src="./play.mjs"></script>
+</main></body></html>

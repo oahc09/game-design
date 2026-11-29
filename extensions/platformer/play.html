@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>平台跳跃</title><link rel="stylesheet" href="../demo.css"></head>
+<body><main>
+<header><h1>平台跳跃</h1><button id="restart">重开</button></header>
+<p>越过两处缺口，落在终点旗所在的平台上。</p>
+<canvas width="760" height="350" tabindex="0" aria-label="平台跳跃棋盘" aria-describedby="controls"></canvas>
+<div class="controls" id="controls">
+  <button id="left" aria-label="向左">←</button><button id="right" aria-label="向右">→</button>
+  <button id="jump">跳跃</button><button id="checkpoint">设检查点</button>
+</div>
+<p>方向键移动 · 空格跳跃 · C 设检查点 · R 重开 · F 全屏</p>
+<p id="status" role="status"></p>
+<script type="module" src="./play.mjs"></script>
+</main></body></html>
