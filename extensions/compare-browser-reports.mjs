@@ -4,13 +4,12 @@ import {pathToFileURL} from 'node:url';
 
 const games = [['water-sort', '水排序'], ['platformer', '平台跳跃'], ['card-game', '卡牌对决'], ['tower-defense', '塔防']];
 const scenes = [['original', '原场景'], ['challenge', '挑战']];
-const cases = games.flatMap(([game, name]) => scenes.map(([scene, label]) => ({
+export const browserScenarioCases = games.flatMap(([game, name]) => scenes.map(([scene, label]) => ({
   key: game + '/' + scene, title: name + ' · ' + label,
 })));
-const expected = new Set(cases.map(item => item.key));
-const statuses = new Set(['PASS', 'FAIL', 'NOT_RUN']);
-
 export function parseBrowserReport(report) {
+  const expected = new Set(browserScenarioCases.map(item => item.key));
+  const statuses = new Set(['PASS', 'FAIL', 'NOT_RUN']);
   if (report?.schema_version !== 1 || !Array.isArray(report.results)) {
     throw new Error('需要 schema_version 1 的浏览器验收报告');
   }
@@ -28,7 +27,7 @@ export function parseBrowserReport(report) {
     }
     results.set(key, result);
   }
-  const missing = cases.filter(item => !results.has(item.key)).map(item => item.key);
+  const missing = browserScenarioCases.filter(item => !results.has(item.key)).map(item => item.key);
   if (missing.length) throw new Error('缺少场景 ' + missing.join('、'));
   return {status: report.status, results};
 }
@@ -58,7 +57,7 @@ export function compareScenario(before, after) {
 
 export function orderedBrowserScenarios(report) {
   const {results} = parseBrowserReport(report);
-  return cases.map(({key, title}) => ({...results.get(key), title}));
+  return browserScenarioCases.map(({key, title}) => ({...results.get(key), title}));
 }
 
 function durationText(base, current, delta) {
@@ -77,7 +76,7 @@ export async function compareBrowserReports(basePath, currentPath) {
   let regressions = 0, newFailures = 0, recovered = 0;
   const results = [];
   console.log(`浏览器验收对比：基线 ${base.status} → 当前 ${current.status}`);
-  for (const {key, title} of cases) {
+  for (const {key, title} of browserScenarioCases) {
     const before = base.results.get(key);
     const after = current.results.get(key);
     const result = compareScenario(before, after);

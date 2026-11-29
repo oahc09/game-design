@@ -3,7 +3,7 @@ import {readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
 import {basename, join} from 'node:path';
 import {stripVTControlCharacters} from 'node:util';
 import {escapeHtml} from './browser-report-html.mjs';
-import {compareScenario, orderedBrowserScenarios} from './compare-browser-reports.mjs';
+import {browserScenarioCases, compareScenario, orderedBrowserScenarios, parseBrowserReport} from './compare-browser-reports.mjs';
 
 export const historyName = 'history.html';
 const marker = '<!-- Generated browser acceptance history -->';
@@ -82,6 +82,9 @@ document.getElementById('reset-filters').addEventListener('click', () => {
   for (const field of fields) field.value = '';
   filterRows();
 });
+const browserScenarioCases = ${JSON.stringify(browserScenarioCases)};
+${parseBrowserReport.toString()}
+${orderedBrowserScenarios.toString()}
 ${compareScenario.toString()}
 
 const form = document.getElementById('report-compare');
@@ -90,7 +93,9 @@ const comparisonStatus = document.getElementById('comparison-status');
 const differenceRows = output.querySelector('tbody');
 const exportButtons = document.getElementById('comparison-export');
 let selectedComparison;
+const importedReports = new Map();
 const ms = value => value === null ? '未测' : value + ' ms';
+const displayError = error => error.replace(new RegExp(String.fromCharCode(27, 92, 91) + '[0-?]*[ -/]*[@-~]', 'g'), '');
 
 function resetComparison() {
   selectedComparison = null;
@@ -130,6 +135,44 @@ document.getElementById('export-html').addEventListener('click', () => {
   download('<!doctype html>' + String.fromCharCode(10) + doc.documentElement.outerHTML, 'text/html;charset=utf-8', 'html');
 });
 
+const importStatus = document.getElementById('import-status');
+function reportFor(choice) {
+  const imported = importedReports.get(choice.value);
+  if (imported) return imported;
+  const row = rows[Number(choice.value)];
+  return {
+    info: {path: choice.selectedOptions[0].textContent, status: row.dataset.status},
+    scenarios: JSON.parse(row.dataset.scenarios),
+  };
+}
+
+for (const input of document.querySelectorAll('#report-import input[type=file]')) {
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const report = JSON.parse(await file.text());
+      const scenarios = orderedBrowserScenarios(report);
+      if (input.files[0] !== file) return;
+      const index = importedReports.size + 1;
+      const value = 'local-' + index;
+      importedReports.set(value, {info: {path: file.name, status: report.status}, scenarios});
+      for (const choice of [form.elements.before, form.elements.after]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = file.name + '（本地导入 ' + index + '）';
+        choice.add(option);
+      }
+      form.elements[input.dataset.target].value = value;
+      resetComparison();
+      importStatus.textContent = '已导入 ' + file.name + ' 并选为' + (input.dataset.target === 'before' ? '基线' : '当前报告');
+    } catch (error) {
+      if (input.files[0] === file) importStatus.textContent = '无法导入 ' + file.name + '：' + error.message;
+    } finally {
+      if (input.files[0] === file) input.value = '';
+    }
+  });
+}
 form.addEventListener('change', resetComparison);
 form.addEventListener('submit', event => {
   event.preventDefault();
@@ -139,14 +182,12 @@ form.addEventListener('submit', event => {
     comparisonStatus.textContent = '请选择两份不同的报告';
     return;
   }
-  const baselineRow = rows[Number(before.value)];
-  const currentRow = rows[Number(after.value)];
-  const baseline = JSON.parse(baselineRow.dataset.scenarios);
-  const current = JSON.parse(currentRow.dataset.scenarios);
+  const baseline = reportFor(before);
+  const current = reportFor(after);
   const results = [];
   let regressions = 0, failures = 0, recovered = 0;
-  for (const [index, previous] of baseline.entries()) {
-    const change = compareScenario(previous, current[index]);
+  for (const [index, previous] of baseline.scenarios.entries()) {
+    const change = compareScenario(previous, current.scenarios[index]);
     results.push(change);
     if (change.regression) regressions++;
     if (change.new_failure) failures++;
@@ -156,8 +197,8 @@ form.addEventListener('submit', event => {
     ].filter(Boolean);
     const delta = change.duration_delta_ms;
     const reason = [
-      change.baseline.error && '基线：' + change.baseline.error,
-      change.current.error && '当前：' + change.current.error,
+      change.baseline.error && '基线：' + displayError(change.baseline.error),
+      change.current.error && '当前：' + displayError(change.current.error),
     ].filter(Boolean).join('\\n');
     const tr = differenceRows.insertRow();
     if (change.regression) tr.className = 'regression';
@@ -178,12 +219,11 @@ form.addEventListener('submit', event => {
     }
   }
   comparisonStatus.textContent = '8 个场景 · ' + regressions + ' 项回归 · ' + failures + ' 项新失败 · ' + recovered + ' 项恢复';
-  const info = (choice, row) => ({path: choice.selectedOptions[0].textContent, status: row.dataset.status});
   selectedComparison = {
     schema_version: 1,
     kind: 'browser-report-comparison',
-    baseline: info(before, baselineRow),
-    current: info(after, currentRow),
+    baseline: baseline.info,
+    current: current.info,
     summary: {scenes: results.length, regressions, new_failures: failures, recovered},
     exit_code: regressions || failures ? 1 : 0,
     results,
@@ -233,9 +273,10 @@ a { color: #255e42; display: inline-block; margin-right: 8px; }
 a:focus-visible { outline: 3px solid #307257; }
 .pass { color: #255e42; }
 .fail { color: #963c2a; }
-#history-filters, #report-compare { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0 10px; }
-#history-filters label, #report-compare label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: .9rem; }
+#history-filters, #report-compare, #report-import { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0 10px; }
+#history-filters label, #report-compare label, #report-import label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: .9rem; }
 #history-filters select, #history-filters button, #report-compare select, #report-compare button, #comparison-export button { font: inherit; color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; max-width: 100%; }
+#report-import input { font: inherit; max-width: 100%; }
 tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: none; }
 #comparison-export { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 #comparison-results { margin-bottom: 24px; }
@@ -253,6 +294,11 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <p>本目录共 ${rows.length} 次验收，按开始时间倒序排列。</p>
 <section aria-label="双报告对比">
 <h2>双报告对比</h2>
+<div id="report-import" role="group" aria-label="导入本地验收报告">
+<label>导入基线 JSON<input type="file" accept=".json,application/json" data-target="before"></label>
+<label>导入当前 JSON<input type="file" accept=".json,application/json" data-target="after"></label>
+</div>
+<p id="import-status" role="status"></p>
 <form id="report-compare">
 <label>对比基线<select name="before"><option value="">选择基线报告</option>${reportOptions}</select></label>
 <label>对比当前<select name="after"><option value="">选择当前报告</option>${reportOptions}</select></label>
