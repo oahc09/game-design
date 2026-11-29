@@ -174,6 +174,8 @@ const importList = document.getElementById('imported-reports');
 const clearImports = document.getElementById('clear-imports');
 const backupImports = document.getElementById('backup-imports');
 const restoreBackup = document.getElementById('restore-backup');
+const undoRestore = document.getElementById('undo-restore');
+let lastRestore = [];
 
 function readImports() {
   const entries = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
@@ -208,7 +210,7 @@ function removeImports(values, all = false) {
     }
   } catch {
     importStatus.textContent = '无法更新本地存储，导入记录已保留';
-    return;
+    return false;
   }
 
   for (const choice of [form.elements.before, form.elements.after]) {
@@ -225,6 +227,7 @@ function removeImports(values, all = false) {
   renderImports();
   renderRestorePreview();
   importStatus.textContent = '已移除 ' + values.length + ' 份本地导入记录';
+  return true;
 }
 
 function renderImports() {
@@ -242,6 +245,7 @@ function renderImports() {
     importList.append(item);
   }
   clearImports.disabled = backupImports.disabled = !importedReports.size;
+  undoRestore.disabled = !lastRestore.some(value => importedReports.has(value));
   document.getElementById('imports-empty').hidden = Boolean(importedReports.size);
 }
 
@@ -347,17 +351,59 @@ for (const [button, checked] of [[selectVisible, true], [clearVisible, false]]) 
   });
 }
 document.getElementById('cancel-restore').addEventListener('click', closeRestorePreview);
+function showRestoreResult(restored, skipped) {
+  const result = document.getElementById('restore-result');
+  for (const [id, names] of [['restore-added', restored], ['restore-skipped', skipped]]) {
+    const list = document.getElementById(id);
+    list.replaceChildren();
+    for (const text of names.length ? names : ['无']) {
+      const item = document.createElement('li');
+      item.textContent = text;
+      list.append(item);
+    }
+  }
+  document.getElementById('restore-undo-status').textContent = '';
+  result.hidden = false;
+}
+
+undoRestore.addEventListener('click', () => {
+  const values = lastRestore.filter(value => importedReports.has(value));
+  if (!values.length || !removeImports(values)) return;
+  lastRestore = [];
+  document.getElementById('restore-undo-status').textContent = '已撤销最近一次恢复，移除 ' + values.length + ' 份新增报告';
+});
+
 confirmRestore.addEventListener('click', () => {
   if (!pendingRestore) return;
-  const selected = checkedItems();
-  if (!selected.length) return;
-  const changes = selected.map(addImportedReport);
-  const added = changes.filter(change => !change.duplicate).length;
-  const entries = changes.map(({value}) => importedReports.get(value));
-  const storageStatus = persistImports(entries);
+  const selected = new Set(checkedItems());
+  if (!selected.size) return;
+  const current = new Set(fingerprints.keys());
+  try {
+    for (const entry of readImports()) current.add(JSON.stringify(entry.report));
+  } catch {
+    // Restore still works in the page when local storage is unavailable.
+  }
+  const restored = [];
+  const skipped = [];
+  const added = [];
+  for (const [index, entry] of pendingRestore.entries()) {
+    const name = entry.info.path;
+    const duplicate = previewItems.children[index].querySelector('input').disabled || current.has(entry.fingerprint);
+    if (duplicate) skipped.push(name + ' · 重复');
+    else if (!selected.has(entry)) skipped.push(name + ' · 未勾选');
+    else {
+      const {value} = addImportedReport(entry);
+      current.add(entry.fingerprint);
+      added.push(value);
+      restored.push(name);
+    }
+  }
+  lastRestore = added;
+  const storageStatus = persistImports(added.map(value => importedReports.get(value)));
   closeRestorePreview();
   renderImports();
-  importStatus.textContent = '已恢复 ' + added + ' 份，跳过重复 ' + (changes.length - added) + ' 份' + storageStatus;
+  showRestoreResult(restored, skipped);
+  importStatus.textContent = '已恢复 ' + restored.length + ' 份，跳过 ' + skipped.length + ' 份' + storageStatus;
 });
 
 restoreBackup.addEventListener('change', async () => {
@@ -533,13 +579,14 @@ a:focus-visible { outline: 3px solid #307257; }
 #imported-reports span { overflow-wrap: anywhere; min-width: 0; }
 #imported-reports button { flex-shrink: 0; }
 #import-management button:disabled { opacity: .55; }
-#restore-preview { margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
-#restore-preview legend { font-weight: 700; }
+#restore-preview, #restore-result { margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
+#restore-preview legend, #restore-result legend { font-weight: 700; }
 #restore-preview-items { padding: 0; list-style: none; }
 #restore-filters { margin-top: 10px; }
 #restore-filters select, #restore-filters input {
   color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; box-sizing: border-box;
 }
+#restore-result li { overflow-wrap: anywhere; }
 #restore-preview-items label { display: flex; gap: 6px; align-items: start; padding: 4px 0; overflow-wrap: anywhere; }
 .import-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .import-actions label { display: grid; gap: 4px; max-width: 100%; min-width: 0; font-size: .9rem; }
@@ -595,6 +642,13 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <ul id="restore-preview-items"></ul>
 <button type="button" id="confirm-restore" disabled>恢复所选</button>
 <button type="button" id="cancel-restore">取消预览</button>
+</fieldset>
+<fieldset id="restore-result" hidden>
+<legend>本次恢复结果</legend>
+<h4>已恢复</h4><ul id="restore-added"></ul>
+<h4>已跳过</h4><ul id="restore-skipped"></ul>
+<button type="button" id="undo-restore" disabled>撤销最近一次恢复</button>
+<p id="restore-undo-status" role="status"></p>
 </fieldset>
 </div>
 <form id="report-compare">
