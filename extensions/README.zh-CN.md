@@ -58,6 +58,14 @@ npx playwright install chromium
 
 ## 对比浏览器验收报告
 
+给一键验收传入 `--baseline`，即可在关闭临时服务并保存当前报告后自动输出八个场景的差异。省略 `--report` 时，当前报告仍保存到默认的新文件。
+
+```powershell
+node extensions/run-browser-check.mjs --baseline output/browser-check/baseline.json --report output/browser-check/current.json
+```
+
+当前报告与基线须使用不同路径。当前验收有场景未通过，或对比发现回归或新失败，命令返回非零。基线格式错误时，已生成的当前报告仍保留，命令返回 2。当前报告的 `exit_code` 记录的是浏览器验收结果。
+
 传入两份一键验收生成的 JSON 报告，先基线、后当前。
 
 ```powershell

@@ -6,15 +6,26 @@ import {dirname, resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
+import {parseArgs} from 'node:util';
+import {compareBrowserReports} from './compare-browser-reports.mjs';
 import {unstartedBrowserReport, verifyBrowser} from './verify-browser.mjs';
 
-const args = process.argv.slice(2);
-if (args.length && (args.length !== 2 || args[0] !== '--report' || !args[1] || args[1].startsWith('--'))) {
-  console.error('用法：node extensions/run-browser-check.mjs [--report <新文件路径>]');
+let reportPath, baselinePath;
+try {
+  const {values} = parseArgs({
+    options: {report: {type: 'string'}, baseline: {type: 'string'}},
+  });
+  if (values.report === '' || values.baseline === '') throw new Error('报告路径不能为空');
+  reportPath = resolve(values.report ?? `output/browser-check/report-${Date.now()}-${process.pid}.json`);
+  baselinePath = values.baseline === undefined ? null : resolve(values.baseline);
+  const pathKey = path => process.platform === 'win32' ? path.toLowerCase() : path;
+  if (baselinePath && pathKey(baselinePath) === pathKey(reportPath)) throw new Error('基线报告和当前报告必须使用不同路径');
+} catch (error) {
+  console.error(error.message);
+  console.error('用法：node extensions/run-browser-check.mjs [--baseline <基线报告>] [--report <新文件路径>]');
   process.exit(2);
 }
 
-const reportPath = resolve(args[1] ?? `output/browser-check/report-${Date.now()}-${process.pid}.json`);
 const startedAt = new Date().toISOString();
 const begin = performance.now();
 const host = '127.0.0.1';
@@ -102,11 +113,23 @@ const payload = {
   results: report.results,
 };
 process.exitCode = exitCode;
+let saved = false;
 try {
   await mkdir(dirname(reportPath), {recursive: true});
   await writeFile(reportPath, JSON.stringify(payload, null, 2) + '\n', {flag: 'wx'});
+  saved = true;
   console.log(`JSON 报告 ${reportPath}`);
 } catch (error) {
   console.error(`无法保存 JSON 报告：${error.message}`);
   process.exitCode ||= 1;
+}
+
+if (saved && baselinePath) {
+  try {
+    const comparison = await compareBrowserReports(baselinePath, reportPath);
+    process.exitCode ||= comparison;
+  } catch (error) {
+    console.error('报告对比失败：' + error.message);
+    process.exitCode = interrupted || 2;
+  }
 }

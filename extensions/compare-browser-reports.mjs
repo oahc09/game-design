@@ -1,4 +1,6 @@
 import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 const games = [['water-sort', '水排序'], ['platformer', '平台跳跃'], ['card-game', '卡牌对决'], ['tower-defense', '塔防']];
 const scenes = [['original', '原场景'], ['challenge', '挑战']];
@@ -48,7 +50,7 @@ function reason(label, error) {
   console.log('  ' + label + '：' + error.replace(/\r?\n/g, '\n    '));
 }
 
-async function compare(basePath, currentPath) {
+export async function compareBrowserReports(basePath, currentPath) {
   const [base, current] = await Promise.all([readReport(basePath), readReport(currentPath)]);
   let regressions = 0, newFailures = 0, recovered = 0;
   console.log(`浏览器验收对比：基线 ${base.status} → 当前 ${current.status}`);
@@ -77,15 +79,17 @@ async function compare(basePath, currentPath) {
   return regressions || newFailures ? 1 : 0;
 }
 
-const args = process.argv.slice(2);
-if (args.length !== 2) {
-  console.error('用法：node extensions/compare-browser-reports.mjs <基线报告> <当前报告>');
-  process.exitCode = 2;
-} else {
-  try {
-    process.exitCode = await compare(...args);
-  } catch (error) {
-    console.error(error.message);
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const args = process.argv.slice(2);
+  if (args.length !== 2) {
+    console.error('用法：node extensions/compare-browser-reports.mjs <基线报告> <当前报告>');
     process.exitCode = 2;
+  } else {
+    try {
+      process.exitCode = await compareBrowserReports(...args);
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 2;
+    }
   }
 }
