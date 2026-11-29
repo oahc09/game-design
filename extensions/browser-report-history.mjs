@@ -88,13 +88,48 @@ const form = document.getElementById('report-compare');
 const output = document.getElementById('comparison-results');
 const comparisonStatus = document.getElementById('comparison-status');
 const differenceRows = output.querySelector('tbody');
+const exportButtons = document.getElementById('comparison-export');
+let selectedComparison;
 const ms = value => value === null ? '未测' : value + ' ms';
 
 function resetComparison() {
+  selectedComparison = null;
+  exportButtons.hidden = true;
   output.hidden = true;
   differenceRows.replaceChildren();
   comparisonStatus.textContent = '';
 }
+function download(contents, type, extension) {
+  const url = URL.createObjectURL(new Blob([contents], {type}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'browser-comparison.' + extension;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+document.getElementById('export-json').addEventListener('click', () => {
+  if (selectedComparison) download(JSON.stringify(selectedComparison, null, 2) + String.fromCharCode(10), 'application/json;charset=utf-8', 'json');
+});
+document.getElementById('export-html').addEventListener('click', () => {
+  if (!selectedComparison) return;
+  const doc = document.implementation.createHTMLDocument('浏览器验收报告对比');
+  doc.documentElement.lang = 'zh-CN';
+  const charset = doc.createElement('meta');
+  charset.setAttribute('charset', 'utf-8');
+  doc.head.prepend(charset);
+  doc.head.append(document.querySelector('meta[name=viewport]').cloneNode(), document.querySelector('style').cloneNode(true));
+  const main = doc.body.appendChild(doc.createElement('main'));
+  main.appendChild(doc.createElement('h1')).textContent = doc.title;
+  const {baseline, current} = selectedComparison;
+  main.appendChild(doc.createElement('p')).textContent = '基线：' + baseline.path + ' (' + baseline.status + ')';
+  main.appendChild(doc.createElement('p')).textContent = '当前：' + current.path + ' (' + current.status + ')';
+  main.appendChild(doc.createElement('p')).textContent = comparisonStatus.textContent;
+  main.append(output.cloneNode(true));
+  download('<!doctype html>' + String.fromCharCode(10) + doc.documentElement.outerHTML, 'text/html;charset=utf-8', 'html');
+});
+
 form.addEventListener('change', resetComparison);
 form.addEventListener('submit', event => {
   event.preventDefault();
@@ -104,11 +139,15 @@ form.addEventListener('submit', event => {
     comparisonStatus.textContent = '请选择两份不同的报告';
     return;
   }
-  const baseline = JSON.parse(rows[Number(before.value)].dataset.scenarios);
-  const current = JSON.parse(rows[Number(after.value)].dataset.scenarios);
+  const baselineRow = rows[Number(before.value)];
+  const currentRow = rows[Number(after.value)];
+  const baseline = JSON.parse(baselineRow.dataset.scenarios);
+  const current = JSON.parse(currentRow.dataset.scenarios);
+  const results = [];
   let regressions = 0, failures = 0, recovered = 0;
   for (const [index, previous] of baseline.entries()) {
     const change = compareScenario(previous, current[index]);
+    results.push(change);
     if (change.regression) regressions++;
     if (change.new_failure) failures++;
     if (change.recovered) recovered++;
@@ -139,7 +178,18 @@ form.addEventListener('submit', event => {
     }
   }
   comparisonStatus.textContent = '8 个场景 · ' + regressions + ' 项回归 · ' + failures + ' 项新失败 · ' + recovered + ' 项恢复';
+  const info = (choice, row) => ({path: choice.selectedOptions[0].textContent, status: row.dataset.status});
+  selectedComparison = {
+    schema_version: 1,
+    kind: 'browser-report-comparison',
+    baseline: info(before, baselineRow),
+    current: info(after, currentRow),
+    summary: {scenes: results.length, regressions, new_failures: failures, recovered},
+    exit_code: regressions || failures ? 1 : 0,
+    results,
+  };
   output.hidden = false;
+  exportButtons.hidden = false;
 });
 `.replaceAll('\r\n', '\n');
 const pageHash = createHash('sha256').update(pageScript).digest('base64');
@@ -185,8 +235,9 @@ a:focus-visible { outline: 3px solid #307257; }
 .fail { color: #963c2a; }
 #history-filters, #report-compare { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0 10px; }
 #history-filters label, #report-compare label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: .9rem; }
-#history-filters select, #history-filters button, #report-compare select, #report-compare button { font: inherit; color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; max-width: 100%; }
-tr[hidden], #comparison-results[hidden] { display: none; }
+#history-filters select, #history-filters button, #report-compare select, #report-compare button, #comparison-export button { font: inherit; color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; max-width: 100%; }
+tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: none; }
+#comparison-export { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 #comparison-results { margin-bottom: 24px; }
 #comparison-results td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
 .regression { background: #fff1ea; }
@@ -208,6 +259,10 @@ tr[hidden], #comparison-results[hidden] { display: none; }
 <button type="submit">比较报告</button>
 </form>
 <p id="comparison-status" role="status"></p>
+<div id="comparison-export" hidden>
+<button type="button" id="export-html">导出 HTML</button>
+<button type="button" id="export-json">导出 JSON</button>
+</div>
 <table id="comparison-results" hidden><thead><tr>
 <th scope="col">场景</th><th scope="col">状态变化</th><th scope="col">耗时</th><th scope="col">耗时差</th><th scope="col">变化</th><th scope="col">失败原因</th>
 </tr></thead><tbody></tbody></table>
