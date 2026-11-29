@@ -25,3 +25,22 @@
 | 塔防 | 弯道、三波敌人、基地 1 点生命 | 基地失守、三波防守成功、重开 |
 
 四个场景均通过实际键鼠／按钮输入核验，原场景回归与 8 项运行时测试通过。固定挑战设定只用于本地试玩。冻结输入校验通过，A/B 预检报告摘要一致。正式 M7 保持 `BLOCKED`，trials 为 0。
+
+## 复跑浏览器验收
+
+先运行 `node tools/serve.mjs`，再用另一个终端从仓库根目录执行：
+
+```powershell
+node extensions/verify-browser.mjs
+```
+
+脚本使用 Playwright 1.62.1 和 Chromium。若当前 Node 环境没有 Playwright，可在本机临时安装。以下命令不改项目依赖声明和锁文件：
+
+```powershell
+npm install --no-save --package-lock=false playwright@1.62.1
+npx playwright install chromium
+```
+
+默认服务地址为 `http://127.0.0.1:8173`，可传入其他端口，例如 `node extensions/verify-browser.mjs http://127.0.0.1:8215`。已有 Playwright 和 Chromium 的环境可以直接运行，也可通过 `GD_BROWSER_EXECUTABLE` 指定本机浏览器。
+
+验收覆盖八个场景的首页入口、场景切换、浏览器真实输入、终局、重开和返回首页。平台跳跃检查坠落恢复和抵达终点，卡牌检查交接隐藏手牌和致胜，水排序与塔防检查胜负两条路线。使用现有帧推进接口控制时间，所有玩法操作通过实际点击和按键完成。任何断言或页面错误都会使脚本退出失败。
