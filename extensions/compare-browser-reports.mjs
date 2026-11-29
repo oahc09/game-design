@@ -10,32 +10,55 @@ const cases = games.flatMap(([game, name]) => scenes.map(([scene, label]) => ({
 const expected = new Set(cases.map(item => item.key));
 const statuses = new Set(['PASS', 'FAIL', 'NOT_RUN']);
 
+export function parseBrowserReport(report) {
+  if (report?.schema_version !== 1 || !Array.isArray(report.results)) {
+    throw new Error('需要 schema_version 1 的浏览器验收报告');
+  }
+  if (!['PASS', 'FAIL'].includes(report.status)) throw new Error('缺少有效的报告状态');
+  const results = new Map();
+  for (const result of report.results) {
+    if (!result || typeof result !== 'object') throw new Error('存在无效场景记录');
+    const key = result.game + '/' + result.scene;
+    if (!expected.has(key) || results.has(key)) throw new Error('未知或重复场景 ' + key);
+    const {status, duration_ms: duration, error} = result;
+    if (!statuses.has(status)
+      || (status === 'NOT_RUN' ? duration !== null : !Number.isFinite(duration) || duration < 0)
+      || (status === 'PASS' ? error !== null : typeof error !== 'string' || !error.trim())) {
+      throw new Error('状态、耗时或失败原因无效 ' + key);
+    }
+    results.set(key, result);
+  }
+  const missing = cases.filter(item => !results.has(item.key)).map(item => item.key);
+  if (missing.length) throw new Error('缺少场景 ' + missing.join('、'));
+  return {status: report.status, results};
+}
+
 async function readReport(path) {
   try {
-    const report = JSON.parse(await readFile(path, 'utf8'));
-    if (report?.schema_version !== 1 || !Array.isArray(report.results)) {
-      throw new Error('需要 schema_version 1 的浏览器验收报告');
-    }
-    if (!['PASS', 'FAIL'].includes(report.status)) throw new Error('缺少有效的报告状态');
-    const results = new Map();
-    for (const result of report.results) {
-      if (!result || typeof result !== 'object') throw new Error('存在无效场景记录');
-      const key = result.game + '/' + result.scene;
-      if (!expected.has(key) || results.has(key)) throw new Error('未知或重复场景 ' + key);
-      const {status, duration_ms: duration, error} = result;
-      if (!statuses.has(status)
-        || (status === 'NOT_RUN' ? duration !== null : !Number.isFinite(duration) || duration < 0)
-        || (status === 'PASS' ? error !== null : typeof error !== 'string' || !error.trim())) {
-        throw new Error('状态、耗时或失败原因无效 ' + key);
-      }
-      results.set(key, result);
-    }
-    const missing = cases.filter(item => !results.has(item.key)).map(item => item.key);
-    if (missing.length) throw new Error('缺少场景 ' + missing.join('、'));
-    return {status: report.status, results};
+    return parseBrowserReport(JSON.parse(await readFile(path, 'utf8')));
   } catch (error) {
     throw new Error(path + '：' + error.message);
   }
+}
+
+export function compareScenario(before, after) {
+  const sceneResult = ({status, duration_ms, error}) => ({status, duration_ms, error});
+  return {
+    game: before.game,
+    scene: before.scene,
+    baseline: sceneResult(before),
+    current: sceneResult(after),
+    duration_delta_ms: before.duration_ms === null || after.duration_ms === null
+      ? null : after.duration_ms - before.duration_ms,
+    regression: before.status === 'PASS' && after.status !== 'PASS',
+    new_failure: after.status === 'FAIL' && before.status !== 'FAIL',
+    recovered: before.status !== 'PASS' && after.status === 'PASS',
+  };
+}
+
+export function orderedBrowserScenarios(report) {
+  const {results} = parseBrowserReport(report);
+  return cases.map(({key, title}) => ({...results.get(key), title}));
 }
 
 function durationText(base, current, delta) {
@@ -57,22 +80,9 @@ export async function compareBrowserReports(basePath, currentPath) {
   for (const {key, title} of cases) {
     const before = base.results.get(key);
     const after = current.results.get(key);
-    const regression = before.status === 'PASS' && after.status !== 'PASS';
-    const newFailure = after.status === 'FAIL' && before.status !== 'FAIL';
-    const recovery = before.status !== 'PASS' && after.status === 'PASS';
-    const delta = before.duration_ms === null || after.duration_ms === null
-      ? null : after.duration_ms - before.duration_ms;
-    const sceneResult = ({status, duration_ms, error}) => ({status, duration_ms, error});
-    results.push({
-      game: before.game,
-      scene: before.scene,
-      baseline: sceneResult(before),
-      current: sceneResult(after),
-      duration_delta_ms: delta,
-      regression,
-      new_failure: newFailure,
-      recovered: recovery,
-    });
+    const result = compareScenario(before, after);
+    const {regression, new_failure: newFailure, recovered: recovery, duration_delta_ms: delta} = result;
+    results.push(result);
     if (regression) regressions++;
     if (newFailure) newFailures++;
     if (recovery) recovered++;

@@ -1,7 +1,9 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
 import {basename, join} from 'node:path';
+import {stripVTControlCharacters} from 'node:util';
 import {escapeHtml} from './browser-report-html.mjs';
+import {compareScenario, orderedBrowserScenarios} from './compare-browser-reports.mjs';
 
 export const historyName = 'history.html';
 const marker = '<!-- Generated browser acceptance history -->';
@@ -47,17 +49,25 @@ async function historyRows(directory, names) {
       || !Number.isFinite(timestamp) || !count(summary?.passed) || !count(summary?.failed)
       || !count(summary?.not_run) || summary.passed + summary.failed + summary.not_run !== 8
       || !Array.isArray(report.results) || report.results.length !== 8) continue;
+    let scenarios;
+    try {
+      scenarios = orderedBrowserScenarios(report).map(({game, scene, title, status, duration_ms, error}) =>
+        ({game, scene, title, status, duration_ms, error: error === null ? null : stripVTControlCharacters(error)}));
+    } catch {
+      // Preserve a history entry even when its scenario details cannot be compared.
+      scenarios = null;
+    }
     const candidate = stem + '.comparison.json';
     const comparison = files.has(candidate) ? await readJson(join(directory, candidate)) : null;
     const valid = matchesReport(comparison, report, name);
-    rows.push({name, html, report, timestamp, comparison: valid ? comparison : null, comparisonFile: candidate});
+    rows.push({name, html, report, timestamp, scenarios, comparison: valid ? comparison : null, comparisonFile: candidate});
   }
   return rows.sort((a, b) => b.timestamp - a.timestamp || a.name.localeCompare(b.name));
 }
 
-const filterScript = `
+const pageScript = `
 const fields = document.querySelectorAll('#history-filters select');
-const rows = document.querySelectorAll('tbody tr');
+const rows = document.querySelectorAll('#history-records tr');
 const resultCount = document.getElementById('visible-count');
 function filterRows() {
   let visible = 0;
@@ -72,8 +82,67 @@ document.getElementById('reset-filters').addEventListener('click', () => {
   for (const field of fields) field.value = '';
   filterRows();
 });
-`;
-const filterHash = createHash('sha256').update(filterScript).digest('base64');
+${compareScenario.toString()}
+
+const form = document.getElementById('report-compare');
+const output = document.getElementById('comparison-results');
+const comparisonStatus = document.getElementById('comparison-status');
+const differenceRows = output.querySelector('tbody');
+const ms = value => value === null ? '未测' : value + ' ms';
+
+function resetComparison() {
+  output.hidden = true;
+  differenceRows.replaceChildren();
+  comparisonStatus.textContent = '';
+}
+form.addEventListener('change', resetComparison);
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  resetComparison();
+  const {before, after} = form.elements;
+  if (!before.value || !after.value || before.value === after.value) {
+    comparisonStatus.textContent = '请选择两份不同的报告';
+    return;
+  }
+  const baseline = JSON.parse(rows[Number(before.value)].dataset.scenarios);
+  const current = JSON.parse(rows[Number(after.value)].dataset.scenarios);
+  let regressions = 0, failures = 0, recovered = 0;
+  for (const [index, previous] of baseline.entries()) {
+    const change = compareScenario(previous, current[index]);
+    if (change.regression) regressions++;
+    if (change.new_failure) failures++;
+    if (change.recovered) recovered++;
+    const tags = [
+      change.regression && '回归', change.new_failure && '新失败', change.recovered && '已恢复',
+    ].filter(Boolean);
+    const delta = change.duration_delta_ms;
+    const reason = [
+      change.baseline.error && '基线：' + change.baseline.error,
+      change.current.error && '当前：' + change.current.error,
+    ].filter(Boolean).join('\\n');
+    const tr = differenceRows.insertRow();
+    if (change.regression) tr.className = 'regression';
+    const name = document.createElement('th');
+    name.scope = 'row';
+    name.textContent = previous.title;
+    tr.append(name);
+    for (const [label, value] of [
+      ['状态变化', change.baseline.status + ' → ' + change.current.status],
+      ['耗时', ms(change.baseline.duration_ms) + ' → ' + ms(change.current.duration_ms)],
+      ['耗时差', delta === null ? '不可比' : (delta > 0 ? '+' : '') + ms(delta)],
+      ['变化', tags.join('／') || '—'],
+      ['失败原因', reason || '—'],
+    ]) {
+      const td = tr.insertCell();
+      td.dataset.label = label;
+      td.textContent = value;
+    }
+  }
+  comparisonStatus.textContent = '8 个场景 · ' + regressions + ' 项回归 · ' + failures + ' 项新失败 · ' + recovered + ' 项恢复';
+  output.hidden = false;
+});
+`.replaceAll('\r\n', '\n');
+const pageHash = createHash('sha256').update(pageScript).digest('base64');
 
 function render(rows) {
   const paths = [...new Set(rows.flatMap(row => row.comparison ? [row.comparison.baseline.path] : []))];
@@ -84,8 +153,10 @@ function render(rows) {
     const label = distinct ? path : name;
     return `<option value="${baselineIds.get(path)}">${escapeHtml(label)}</option>`;
   }).join('');
-  const body = rows.map(({name, html, report, comparison, comparisonFile}) => `
-    <tr data-status="${report.status}" data-regression="${comparison ? (comparison.summary.regressions ? 'yes' : 'no') : 'uncompared'}" data-baseline="${comparison ? baselineIds.get(comparison.baseline.path) : 'uncompared'}">
+  const reportOptions = rows.map(({name, scenarios}, index) => scenarios
+    ? `<option value="${index}">${escapeHtml(name)}</option>` : '').join('');
+  const body = rows.map(({name, html, report, comparison, comparisonFile, scenarios}) => `
+    <tr data-scenarios="${escapeHtml(JSON.stringify(scenarios))}" data-status="${report.status}" data-regression="${comparison ? (comparison.summary.regressions ? 'yes' : 'no') : 'uncompared'}" data-baseline="${comparison ? baselineIds.get(comparison.baseline.path) : 'uncompared'}">
       <th scope="row"><time datetime="${escapeHtml(report.started_at)}">${escapeHtml(report.started_at)}</time><small>${escapeHtml(name)}</small></th>
       <td data-label="通过"><strong class="${report.status === 'PASS' ? 'pass' : 'fail'}">${report.status}</strong> · ${report.summary.passed}/8</td>
       <td data-label="回归">${comparison ? comparison.summary.regressions : '未对比'}</td>
@@ -96,7 +167,7 @@ function render(rows) {
 ${marker}
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${filterHash}'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${pageHash}'; form-action 'none'">
 <title>浏览器验收历史</title>
 <style>
 :root { color-scheme: light; font: 16px system-ui, sans-serif; color: #19332c; background: #eff5ef; }
@@ -112,10 +183,13 @@ a { color: #255e42; display: inline-block; margin-right: 8px; }
 a:focus-visible { outline: 3px solid #307257; }
 .pass { color: #255e42; }
 .fail { color: #963c2a; }
-#history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0 10px; }
-#history-filters label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: .9rem; }
-#history-filters select, #history-filters button { font: inherit; color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; max-width: 100%; }
-tr[hidden] { display: none; }
+#history-filters, #report-compare { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 18px 0 10px; }
+#history-filters label, #report-compare label { display: grid; gap: 4px; min-width: 0; max-width: 100%; font-size: .9rem; }
+#history-filters select, #history-filters button, #report-compare select, #report-compare button { font: inherit; color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; max-width: 100%; }
+tr[hidden], #comparison-results[hidden] { display: none; }
+#comparison-results { margin-bottom: 24px; }
+#comparison-results td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+.regression { background: #fff1ea; }
 @media (max-width: 700px) {
   table, tbody { display: block; }
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -126,6 +200,18 @@ tr[hidden] { display: none; }
 </style></head><body><main>
 <h1>浏览器验收历史</h1>
 <p>本目录共 ${rows.length} 次验收，按开始时间倒序排列。</p>
+<section aria-label="双报告对比">
+<h2>双报告对比</h2>
+<form id="report-compare">
+<label>对比基线<select name="before"><option value="">选择基线报告</option>${reportOptions}</select></label>
+<label>对比当前<select name="after"><option value="">选择当前报告</option>${reportOptions}</select></label>
+<button type="submit">比较报告</button>
+</form>
+<p id="comparison-status" role="status"></p>
+<table id="comparison-results" hidden><thead><tr>
+<th scope="col">场景</th><th scope="col">状态变化</th><th scope="col">耗时</th><th scope="col">耗时差</th><th scope="col">变化</th><th scope="col">失败原因</th>
+</tr></thead><tbody></tbody></table>
+</section>
 <div id="history-filters" role="group" aria-label="筛选验收记录">
 <label>通过状态<select name="status">
   <option value="">全部状态</option><option value="PASS">全通过</option><option value="FAIL">未通过</option>
@@ -140,8 +226,8 @@ tr[hidden] { display: none; }
 </div>
 <p id="visible-count" role="status">显示 ${rows.length} / ${rows.length} 次验收</p>
 <table><thead><tr><th scope="col">开始时间 UTC</th><th scope="col">通过</th><th scope="col">回归</th><th scope="col">基线</th><th scope="col">报告</th></tr></thead>
-<tbody>${body}</tbody></table>
-</main><script>${filterScript}</script></body></html>
+<tbody id="history-records">${body}</tbody></table>
+</main><script>${pageScript}</script></body></html>
 `;
 }
 
