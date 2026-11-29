@@ -175,39 +175,58 @@ const clearImports = document.getElementById('clear-imports');
 const backupImports = document.getElementById('backup-imports');
 const restoreBackup = document.getElementById('restore-backup');
 const undoRestore = document.getElementById('undo-restore');
-let lastRestore = [];
+let lastRestore = null;
 
-function readImports() {
-  const entries = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
-  if (!Array.isArray(entries)) throw new Error('导入存储格式无效');
-  return entries;
+function readImportState() {
+  const state = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
+  if (Array.isArray(state)) return {entries: state, restore: null};
+  if (!Array.isArray(state?.entries)) throw new Error('导入存储格式无效');
+  return state;
 }
 
-function persistImports(entries) {
+const readImports = () => readImportState().entries;
+const writeImportState = state => localStorage.setItem(storageKey, JSON.stringify(state));
+const undoValues = () => lastRestore && lastRestore.undone_count === null
+  ? Array.from(importedReports).filter(([, entry]) => entry.restoreId === lastRestore.id).map(([value]) => value)
+  : [];
+
+function persistImports(entries, restore = null) {
   try {
-    const latest = readImports();
-    const known = new Set(latest.map(entry => JSON.stringify(entry.report)));
-    for (const {info, saved, fingerprint} of entries) {
-      if (known.has(fingerprint)) continue;
-      known.add(fingerprint);
-      latest.push({name: info.path, report: saved});
+    const state = readImportState();
+    const known = new Set(state.entries.map(entry => JSON.stringify(entry.report)));
+    const inserted = [];
+    for (const entry of entries) {
+      if (known.has(entry.fingerprint)) continue;
+      known.add(entry.fingerprint);
+      const record = {name: entry.info.path, report: entry.saved};
+      if (restore) record.restore_id = restore.id;
+      state.entries.push(record);
+      inserted.push(entry);
     }
-    localStorage.setItem(storageKey, JSON.stringify(latest));
+    if (restore) state.restore = restore;
+    writeImportState(state);
+    if (restore) for (const entry of inserted) entry.restoreId = restore.id;
     return '，已保存在本浏览器';
   } catch {
     return '，无法保存，仅在当前页面可用';
   }
 }
 
-function removeImports(values, all = false) {
+function removeImports(values, {all = false, undoId = null} = {}) {
   const removed = values.map(value => importedReports.get(value));
   const removedFingerprints = new Set(removed.map(item => item.fingerprint));
   try {
-    if (all) localStorage.removeItem(storageKey);
-    else {
-      const remaining = readImports().filter(entry => !removedFingerprints.has(JSON.stringify(entry.report)));
-      localStorage.setItem(storageKey, JSON.stringify(remaining));
+    const state = readImportState();
+    if (undoId && state.restore?.id !== undoId) {
+      importStatus.textContent = '最近一次恢复已变更，请刷新后再试';
+      return false;
     }
+    const originalCount = state.entries.length;
+    state.entries = all ? [] : state.entries.filter(entry =>
+      (undoId && entry.restore_id !== undoId) || !removedFingerprints.has(JSON.stringify(entry.report)));
+    if (undoId) state.restore = {...state.restore, undone_count: originalCount - state.entries.length};
+    writeImportState(state);
+    if (undoId) lastRestore = state.restore;
   } catch {
     importStatus.textContent = '无法更新本地存储，导入记录已保留';
     return false;
@@ -245,7 +264,7 @@ function renderImports() {
     importList.append(item);
   }
   clearImports.disabled = backupImports.disabled = !importedReports.size;
-  undoRestore.disabled = !lastRestore.some(value => importedReports.has(value));
+  undoRestore.disabled = !undoValues().length;
   document.getElementById('imports-empty').hidden = Boolean(importedReports.size);
 }
 
@@ -351,7 +370,7 @@ for (const [button, checked] of [[selectVisible, true], [clearVisible, false]]) 
   });
 }
 document.getElementById('cancel-restore').addEventListener('click', closeRestorePreview);
-function showRestoreResult(restored, skipped) {
+function showRestoreResult({restored, skipped, undone_count}) {
   const result = document.getElementById('restore-result');
   for (const [id, names] of [['restore-added', restored], ['restore-skipped', skipped]]) {
     const list = document.getElementById(id);
@@ -362,15 +381,15 @@ function showRestoreResult(restored, skipped) {
       list.append(item);
     }
   }
-  document.getElementById('restore-undo-status').textContent = '';
+  document.getElementById('restore-undo-status').textContent = undone_count === null
+    ? '' : '已撤销最近一次恢复，移除 ' + undone_count + ' 份新增报告';
   result.hidden = false;
 }
 
 undoRestore.addEventListener('click', () => {
-  const values = lastRestore.filter(value => importedReports.has(value));
-  if (!values.length || !removeImports(values)) return;
-  lastRestore = [];
-  document.getElementById('restore-undo-status').textContent = '已撤销最近一次恢复，移除 ' + values.length + ' 份新增报告';
+  const values = undoValues();
+  if (!values.length || !removeImports(values, {undoId: lastRestore.id})) return;
+  showRestoreResult(lastRestore);
 });
 
 confirmRestore.addEventListener('click', () => {
@@ -398,11 +417,11 @@ confirmRestore.addEventListener('click', () => {
       restored.push(name);
     }
   }
-  lastRestore = added;
-  const storageStatus = persistImports(added.map(value => importedReports.get(value)));
+  lastRestore = {id: crypto.randomUUID(), restored, skipped, undone_count: null};
+  const storageStatus = persistImports(added.map(value => importedReports.get(value)), lastRestore);
   closeRestorePreview();
   renderImports();
-  showRestoreResult(restored, skipped);
+  showRestoreResult(lastRestore);
   importStatus.textContent = '已恢复 ' + restored.length + ' 份，跳过 ' + skipped.length + ' 份' + storageStatus;
 });
 
@@ -426,10 +445,20 @@ restoreBackup.addEventListener('change', async () => {
   }
 });
 clearImports.addEventListener('click', () => {
-  if (importedReports.size) removeImports([...importedReports.keys()], true);
+  if (importedReports.size) removeImports([...importedReports.keys()], {all: true});
 });
 try {
-  for (const entry of readImports()) addImportedReport(prepareImportedReport(entry.name, entry.report));
+  const state = readImportState();
+  for (const entry of state.entries) {
+    addImportedReport({...prepareImportedReport(entry.name, entry.report), restoreId: entry.restore_id});
+  }
+  const detail = state.restore;
+  if (typeof detail?.id === 'string'
+    && [detail.restored, detail.skipped].every(list => Array.isArray(list) && list.every(name => typeof name === 'string'))
+    && (detail.undone_count === null || Number.isInteger(detail.undone_count) && detail.undone_count >= 0)) {
+    lastRestore = detail;
+    showRestoreResult(lastRestore);
+  }
   if (importedReports.size) importStatus.textContent = '已恢复 ' + importedReports.size + ' 份本地导入报告';
 } catch {
   importStatus.textContent = '无法读取本地导入记录，可重新导入并在当前页面使用';
