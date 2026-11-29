@@ -524,15 +524,47 @@ const historyFileStatus = document.getElementById('restore-history-file-status')
 const historyViewer = document.getElementById('restore-history-viewer');
 const historyViewerFilters = document.getElementById('restore-history-viewer-filters');
 const historyViewerResults = document.getElementById('restore-history-viewer-results');
-let viewedBatches = [];
+const historyViewerKey = 'game-design/browser-restore-history-view/v1:' + location.pathname;
+let historyView = null;
+
+function validViewedBatches(batches) {
+  return Array.isArray(batches) && batches.every(batch => Number.isSafeInteger(batch?.number)
+    && batch.number > 0
+    && (batch.started_at === undefined || typeof batch.started_at === 'string')
+    && (batch.undone_at === undefined || typeof batch.undone_at === 'string')
+    && [batch.restored, batch.skipped].every(list => Array.isArray(list) && list.every(name => typeof name === 'string'))
+    && (batch.undone_count === null || Number.isSafeInteger(batch.undone_count) && batch.undone_count >= 0));
+}
+
+function showHistoryView(view) {
+  historyView = view;
+  historyViewerFilters.reset();
+  for (const field of historyViewerFilters.elements) {
+    const value = view.filters?.[field.name];
+    if (typeof value === 'string') field.value = value;
+  }
+  historyViewer.hidden = false;
+  renderViewedBatches();
+  historyFileStatus.textContent = '正在查看 ' + view.name;
+}
+
+function saveHistoryView() {
+  historyView.filters = Object.fromEntries(new FormData(historyViewerFilters));
+  try {
+    localStorage.setItem(historyViewerKey, JSON.stringify(historyView));
+    historyFileStatus.textContent = '正在查看 ' + historyView.name;
+  } catch {
+    historyFileStatus.textContent = '浏览器无法保存查看记录，当前仍可查看 ' + historyView.name;
+  }
+}
 
 function renderViewedBatches() {
   const filters = Object.fromEntries(new FormData(historyViewerFilters));
   filters.report_name = filters.report_name.trim();
-  const {batches, invalidRange} = filterRestoreBatches(viewedBatches, filters);
+  const {batches, invalidRange} = filterRestoreBatches(historyView.batches, filters);
   document.getElementById('restore-history-viewer-count').textContent = invalidRange
     ? '开始日期不能晚于结束日期'
-    : '显示 ' + batches.length + ' / ' + viewedBatches.length + ' 批';
+    : '显示 ' + batches.length + ' / ' + historyView.batches.length + ' 批';
   historyViewerResults.replaceChildren();
   for (const batch of batches) {
     const details = historyViewerResults.appendChild(document.createElement('details'));
@@ -542,7 +574,10 @@ function renderViewedBatches() {
   }
 }
 
-historyViewerFilters.addEventListener('input', renderViewedBatches);
+historyViewerFilters.addEventListener('input', () => {
+  renderViewedBatches();
+  saveHistoryView();
+});
 historyViewerFilters.addEventListener('submit', event => event.preventDefault());
 historyFile.addEventListener('change', async () => {
   const file = historyFile.files[0];
@@ -551,25 +586,43 @@ historyFile.addEventListener('change', async () => {
     const report = JSON.parse(await file.text());
     if (historyFile.files[0] !== file) return;
     if (report?.kind !== 'browser-report-restore-history' || report.schema_version !== 1
-      || !Array.isArray(report.batches) || !report.batches.every(batch => Number.isSafeInteger(batch?.number)
-        && batch.number > 0
-        && (batch.started_at === undefined || typeof batch.started_at === 'string')
-        && (batch.undone_at === undefined || typeof batch.undone_at === 'string')
-        && [batch.restored, batch.skipped].every(list => Array.isArray(list) && list.every(name => typeof name === 'string'))
-        && (batch.undone_count === null || Number.isSafeInteger(batch.undone_count) && batch.undone_count >= 0))) {
+      || !validViewedBatches(report.batches)) {
       throw new Error('需要版本 1 的恢复历史导出文件');
     }
-    viewedBatches = report.batches;
-    historyViewerFilters.reset();
-    historyViewer.hidden = false;
-    renderViewedBatches();
-    historyFileStatus.textContent = '正在查看 ' + file.name;
+    showHistoryView({name: file.name, batches: report.batches});
+    saveHistoryView();
   } catch (error) {
     if (historyFile.files[0] === file) historyFileStatus.textContent = '无法打开 ' + file.name + ' · ' + error.message;
   } finally {
     if (historyFile.files[0] === file) historyFile.value = '';
   }
 });
+
+document.getElementById('close-restore-history-view').addEventListener('click', () => {
+  try {
+    localStorage.removeItem(historyViewerKey);
+  } catch {
+    historyFileStatus.textContent = '浏览器无法清除查看记录';
+    return;
+  }
+  historyFile.value = '';
+  historyView = null;
+  historyViewer.hidden = true;
+  historyViewerFilters.reset();
+  historyViewerResults.replaceChildren();
+  historyFileStatus.textContent = '已清除查看记录';
+  historyFile.focus();
+});
+
+try {
+  const saved = JSON.parse(localStorage.getItem(historyViewerKey));
+  if (saved !== null) {
+    if (typeof saved?.name !== 'string' || !validViewedBatches(saved.batches)) throw new Error();
+    showHistoryView(saved);
+  }
+} catch {
+  historyFileStatus.textContent = '无法读取上次的查看记录，可重新打开 JSON';
+}
 
 batchSearch.addEventListener('input', () => renderRestoreHistory());
 for (const field of [batchFrom, batchTo, batchUndoStatus]) {
@@ -899,6 +952,7 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <label>导入恢复历史 JSON<input type="file" id="restore-history-file" accept=".json,application/json"></label>
 <p id="restore-history-file-status" role="status"></p>
 <div id="restore-history-viewer" hidden>
+<button type="button" id="close-restore-history-view">关闭并清除查看记录</button>
 <form id="restore-history-viewer-filters" class="import-actions" aria-label="导入的恢复历史筛选">
 <label>搜索报告名<input name="report_name" type="search"></label>
 <label>开始日期（UTC）<input name="date_from_utc" type="date"></label>
