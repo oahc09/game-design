@@ -400,18 +400,59 @@ function showRestoreResult() {
     ? '' : '已撤销该批次，移除 ' + undone_count + ' 份新增报告' + (undone_at ? ' · ' + undone_at : '');
 }
 
-function renderRestoreHistory(preferredId) {
+const restoreHistoryPanel = document.getElementById('restore-history');
+const batchSearch = document.getElementById('batch-search');
+const batchFrom = document.getElementById('batch-date-from');
+const batchTo = document.getElementById('batch-date-to');
+const batchUndoStatus = document.getElementById('batch-undo-filter');
+const batchFilterStatus = document.getElementById('batch-filter-status');
+
+function renderRestoreHistory(preferredId = restoreBatches.value) {
+  restoreHistoryPanel.hidden = !restoreHistory.length;
   restoreBatches.replaceChildren();
-  for (const [index, batch] of [...restoreHistory].reverse().entries()) {
+  const query = batchSearch.value.trim().toLowerCase();
+  const from = batchFrom.value;
+  const to = batchTo.value;
+  const undo = batchUndoStatus.value;
+  const invalidRange = from && to && from > to;
+  const ordered = restoreHistory.map((batch, index) => ({
+    batch,
+    index,
+    timestamp: Date.parse(batch.started_at) || 0,
+  })).sort((a, b) => b.timestamp - a.timestamp || b.index - a.index);
+
+  for (const {batch, index, timestamp} of ordered) {
+    if (invalidRange) break;
+    const names = [...batch.restored, ...batch.skipped.map(item => item.replace(/ · (重复|未勾选)$/, ''))];
+    const date = timestamp ? new Date(timestamp).toISOString().slice(0, 10) : '';
+    const undoStatus = batch.undone_count === null ? 'pending' : 'undone';
+    if ((query && !names.some(name => name.toLowerCase().includes(query)))
+      || ((from || to) && (!date || (from && date < from) || (to && date > to)))
+      || (undo && undo !== undoStatus)) continue;
     const option = document.createElement('option');
     option.value = batch.id;
-    option.textContent = (restoreHistory.length - index) + ' · ' + (batch.started_at || '旧版恢复记录')
+    option.textContent = (index + 1) + ' · ' + (batch.started_at || '旧版恢复记录')
       + ' · 恢复 ' + batch.restored.length + ' 份' + (batch.undone_count === null ? '' : ' · 已撤销');
     restoreBatches.add(option);
   }
-  if (restoreHistory.some(batch => batch.id === preferredId)) restoreBatches.value = preferredId;
+  if (Array.from(restoreBatches.options).some(option => option.value === preferredId)) {
+    restoreBatches.value = preferredId;
+  }
+  const visible = restoreBatches.options.length;
+  restoreBatches.disabled = !visible;
+  batchFilterStatus.textContent = invalidRange ? '开始日期不能晚于结束日期'
+    : visible ? '显示 ' + visible + ' / ' + restoreHistory.length + ' 批' : '没有符合条件的批次';
   showRestoreResult();
 }
+
+batchSearch.addEventListener('input', () => renderRestoreHistory());
+for (const field of [batchFrom, batchTo, batchUndoStatus]) {
+  field.addEventListener('change', () => renderRestoreHistory());
+}
+document.getElementById('clear-batch-filters').addEventListener('click', () => {
+  batchSearch.value = batchFrom.value = batchTo.value = batchUndoStatus.value = '';
+  renderRestoreHistory();
+});
 
 restoreBatches.addEventListener('change', showRestoreResult);
 undoRestore.addEventListener('click', () => {
@@ -635,16 +676,17 @@ a:focus-visible { outline: 3px solid #307257; }
 #imported-reports span { overflow-wrap: anywhere; min-width: 0; }
 #imported-reports button { flex-shrink: 0; }
 #import-management button:disabled { opacity: .55; }
-#restore-preview, #restore-result { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
-#restore-preview legend, #restore-result legend { font-weight: 700; }
+#restore-preview, #restore-history { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
+#restore-preview legend, #restore-history legend { font-weight: 700; }
 #restore-preview-items { padding: 0; list-style: none; }
 #restore-filters { margin-top: 10px; }
 #restore-filters select, #restore-filters input {
   color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; box-sizing: border-box;
 }
 #restore-result li { overflow-wrap: anywhere; }
-#restore-result label { display: grid; gap: 4px; }
-#restore-result select { min-width: 0; max-width: 100%; font: inherit; }
+#restore-history label { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
+#restore-history select, #restore-history input { min-width: 0; max-width: 100%; font: inherit; }
+#batch-filters { margin: 8px 0; }
 #restore-preview-items label { display: flex; gap: 6px; align-items: start; padding: 4px 0; overflow-wrap: anywhere; }
 .import-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .import-actions label { display: grid; gap: 4px; max-width: 100%; min-width: 0; font-size: .9rem; }
@@ -701,14 +743,25 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <button type="button" id="confirm-restore" disabled>恢复所选</button>
 <button type="button" id="cancel-restore">取消预览</button>
 </fieldset>
-<fieldset id="restore-result" hidden>
+<fieldset id="restore-history" hidden>
 <legend>备份恢复历史</legend>
+<div id="batch-filters" class="import-actions" role="group" aria-label="恢复批次筛选">
+<label>搜索批次报告名<input id="batch-search" type="search"></label>
+<label>开始日期（UTC）<input id="batch-date-from" type="date"></label>
+<label>结束日期（UTC）<input id="batch-date-to" type="date"></label>
+<label>撤销状态<select id="batch-undo-filter">
+<option value="">全部状态</option><option value="pending">未撤销</option><option value="undone">已撤销</option>
+</select></label>
+<button type="button" id="clear-batch-filters">清空批次筛选</button>
+</div>
+<p id="batch-filter-status" role="status"></p>
 <label>恢复批次 <select id="restore-batches"></select></label>
+<div id="restore-result" hidden>
 <h4>已恢复</h4><ul id="restore-added"></ul>
 <h4>已跳过</h4><ul id="restore-skipped"></ul>
 <button type="button" id="undo-restore" disabled>撤销所选批次</button>
 <p id="restore-undo-status" role="status"></p>
-</fieldset>
+</div></fieldset>
 </div>
 <form id="report-compare">
 <label>对比基线<select name="before"><option value="">选择基线报告</option>${reportOptions}</select></label>
