@@ -50,3 +50,17 @@ node research/agent-study-20261114/verify.mjs
 该只读命令核对源文件摘要、原预算和指标、108／216／16／128／256 计数、AB/BA 分配、旧人类协议未变及公开签名。它也调用原 `formalPrerequisites`，使用旧准备 manifest 和未配置 executor／evaluator，确认缺项仍阻断；它不是 live qualification 执行器，不会导入未审计模块或把填写入口升级为通过。可给第二参数一个全新输出路径保存不可覆盖的观察。
 
 当前：登记验证 PASS；formal execution BLOCKED；新研究 Agent 0；正式 trials 0；真人 0；外部评审 UNVERIFIED；完整 research snapshot NOT_CREATED。本登记不包含部署、购买、凭据处理或替第三方背书。
+
+## 本机 MXC 隔离预检
+
+在 Windows 上从仓库根目录执行。脚本使用当前 Codex CLI 的本机诊断和一次性权限配置，只在新建的临时目录中操作固定测试文件。
+
+```powershell
+node research/agent-study-20261114/mxc-local-preflight.mjs
+```
+
+默认从当前用户的 npm x64 安装定位 CLI。其他安装可传 `--codex-exe <原生 codex.exe 路径>`。报告默认保存到 `output/mxc-preflight/`，也可用 `--report <新文件路径>` 指定位置。若已有可写的 exFAT 测试目录，可传 `--exfat-dir <已有目录>`。脚本验证实际文件系统，只在该目录中新建和清理自己的夹具。
+
+[本机观察报告](observations/mxc-local-preflight-20261129.json)记录了输入只读、输出边界、NTFS 外部路径拒绝、预建目录 junction、两条 TCP 连接以及子进程清理。文件符号链接夹具在宿主上创建失败，exFAT 本机无可用卷。两次并发子进程启动与 8,193 字节输出写入仅作为有界样本。正式进程上限和产物配额均未配置，报告标记为 `NOT_RUN`。有未运行项的报告仍可保存。实测失败或 worker 无法完成时命令返回非零。
+
+此次观察属于本机工程预检。原门槛仍要求正式启动器、环境标识、独立签名审计、完整网络与资源限额证据，以及 broker、独立采集和评审资格。正式 M7 为 `BLOCKED`，trials 为 0。

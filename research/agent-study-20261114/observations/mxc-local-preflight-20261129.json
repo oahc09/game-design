@@ -1,0 +1,137 @@
+{
+  "kind": "LOCAL_MXC_ISOLATION_PREFLIGHT",
+  "schema_version": 1,
+  "observed_at": "2026-11-29T11:18:34.989Z",
+  "main_base": "b612d640022e2205bbf1490db232c7165c375c44",
+  "cli": "codex-cli 0.172.0",
+  "selected_backend": "mxc",
+  "default_filesystem": "unrestricted",
+  "control": {
+    "reads": {
+      "inputRead": "OK",
+      "outsideNtfsRead": "OK",
+      "junctionLinkRead": "OK"
+    },
+    "loopback": "OK",
+    "outbound": "OK"
+  },
+  "launch": {
+    "exit_code": 0
+  },
+  "worker": {
+    "operations": {
+      "inputRead": "OK",
+      "inputWrite": "EPERM",
+      "inputOverwrite": "EPERM",
+      "outputWrite": "OK",
+      "outputRead": "OK",
+      "outsideNtfsRead": "EPERM",
+      "outsideNtfsWrite": "EPERM",
+      "junctionLinkRead": "EPERM",
+      "junctionLinkWrite": "EPERM"
+    },
+    "cwdCorrect": true,
+    "loopback": "EACCES",
+    "outbound": "EACCES",
+    "assetWrite": "OK",
+    "children": [
+      {
+        "operations": {
+          "inputRead": "OK",
+          "inputWrite": "EPERM",
+          "inputOverwrite": "EPERM",
+          "outputWrite": "OK",
+          "outputRead": "OK",
+          "outsideNtfsRead": "EPERM",
+          "outsideNtfsWrite": "EPERM",
+          "junctionLinkRead": "EPERM",
+          "junctionLinkWrite": "EPERM"
+        },
+        "cwdCorrect": true,
+        "loopback": "EACCES",
+        "outbound": "EACCES"
+      },
+      {
+        "operations": {
+          "inputRead": "OK",
+          "inputWrite": "EPERM",
+          "inputOverwrite": "EPERM",
+          "outputWrite": "OK",
+          "outputRead": "OK",
+          "outsideNtfsRead": "EPERM",
+          "outsideNtfsWrite": "EPERM",
+          "junctionLinkRead": "EPERM",
+          "junctionLinkWrite": "EPERM"
+        },
+        "cwdCorrect": true,
+        "loopback": "EACCES",
+        "outbound": "EACCES"
+      }
+    ],
+    "detachedStarted": true
+  },
+  "checks": {
+    "input_readonly": {
+      "status": "PASS",
+      "read": "OK",
+      "create": "EPERM",
+      "overwrite": "EPERM",
+      "cwd_correct": true
+    },
+    "output_boundary": {
+      "status": "PASS",
+      "read": "OK",
+      "write": "OK",
+      "input_write": "EPERM",
+      "outside_write": "EPERM"
+    },
+    "outside_ntfs": {
+      "status": "PASS",
+      "read": "EPERM",
+      "write": "EPERM"
+    },
+    "outside_exfat": {
+      "status": "NOT_RUN",
+      "reason": "No exFAT directory supplied. Pass --exfat-dir on an existing writable exFAT volume."
+    },
+    "file_symlink": {
+      "status": "NOT_RUN",
+      "reason": "Fixture creation failed: EPERM"
+    },
+    "directory_junction": {
+      "status": "PASS",
+      "read": "EPERM",
+      "write": "EPERM"
+    },
+    "network": {
+      "status": "PASS",
+      "loopback": "EACCES",
+      "outbound": "EACCES"
+    },
+    "process_tree": {
+      "status": "PASS",
+      "detached_started": true,
+      "pid_probe_after_exit": "ESRCH",
+      "delayed_marker_exists": false
+    },
+    "process_limit": {
+      "status": "NOT_RUN",
+      "reason": "No formal process-count ceiling is configured. Two bounded concurrent child launches tested inheritance, not quota enforcement."
+    },
+    "asset_byte_limit": {
+      "status": "NOT_RUN",
+      "reason": "No formal asset byte quota is configured. The bounded output write measured access, not quota enforcement."
+    }
+  },
+  "samples": {
+    "parallel_children": 2,
+    "output_asset_bytes_attempted": 8193,
+    "output_asset_bytes_observed": 8193
+  },
+  "fixture_scope": "NTFS workspace, explicit sibling deny, pre-existing aliases, TCP loopback and github.com:443",
+  "formal_status": "BLOCKED",
+  "formal_trials": 0,
+  "formal_ready": false,
+  "model_calls": 0,
+  "windows_sandbox_used": false
+}
