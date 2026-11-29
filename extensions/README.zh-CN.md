@@ -55,3 +55,16 @@ npx playwright install chromium
 已有 Playwright 和 Chromium 的环境可以直接运行，也可通过 `GD_BROWSER_EXECUTABLE` 指定本机浏览器。若要验收一个已经运行的试玩服务，使用 `node extensions/verify-browser.mjs http://127.0.0.1:8215`。
 
 验收覆盖八个场景的首页入口、场景切换、浏览器真实输入、终局、重开和返回首页。平台跳跃检查坠落恢复和抵达终点，卡牌检查交接隐藏手牌和致胜，水排序与塔防检查胜负两条路线。使用现有帧推进接口控制时间，所有玩法操作通过实际点击和按键完成。任何断言或页面错误都会使脚本退出失败。
+
+## 对比浏览器验收报告
+
+传入两份一键验收生成的 JSON 报告，先基线、后当前。
+
+```powershell
+node extensions/compare-browser-reports.mjs output/browser-check/baseline.json output/browser-check/current.json
+```
+
+命令按玩法和场景 ID 配对，逐项列出状态变化、原耗时、当前耗时、差值和两次的失败原因。耗时差为当前减基线。任一场景未运行时，差值显示为不可比。耗时仅作参考。
+
+- 回归是基线通过、当前失败或未运行。新失败是当前失败、基线未失败。已恢复是基线失败或未运行、当前通过。
+- 退出码 1 表示有回归或新失败，0 表示没有这两类变化。既有失败仍显示在结果中。报告格式错误、场景缺失或重复时返回 2。
