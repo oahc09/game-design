@@ -61,6 +61,10 @@ node research/agent-study-20261114/mxc-local-preflight.mjs
 
 默认从当前用户的 npm x64 安装定位 CLI。其他安装可传 `--codex-exe <原生 codex.exe 路径>`。报告默认保存到 `output/mxc-preflight/`，也可用 `--report <新文件路径>` 指定位置。若已有可写的 exFAT 测试目录，可传 `--exfat-dir <已有目录>`。脚本验证实际文件系统，只在该目录中新建和清理自己的夹具。
 
-[本机观察报告](observations/mxc-local-preflight-20261129.json)记录了输入只读、输出边界、NTFS 外部路径拒绝、预建目录 junction、两条 TCP 连接以及子进程清理。文件符号链接夹具在宿主上创建失败，exFAT 本机无可用卷。两次并发子进程启动与 8,193 字节输出写入仅作为有界样本。正式进程上限和产物配额均未配置，报告标记为 `NOT_RUN`。有未运行项的报告仍可保存。实测失败或 worker 无法完成时命令返回非零。
+[初次报告](observations/mxc-local-preflight-20261129.json)记录了 NTFS、只读输入、输出边界、目录 junction、TCP 连接和子进程清理。[补验报告](observations/mxc-local-preflight-followup-20261129.json)中，`Win32_LogicalDisk` 复核确认本机 E: 为 exFAT，宿主可读夹具，MXC 拒绝外部读写。宿主仍无法创建文件符号链接，返回 `EPERM` 并标记 `NOT_RUN`。
+
+脚本使用 Windows 自带 .NET Framework x64 编译器在临时目录编译固定 Job Object 夹具。MXC 内的小型 Job 允许两个活动进程（夹具和一个子进程），额外子进程返回 Win32 1816，释放名额后再次启动成功。该结果覆盖夹具子树，正式启动器全树的原限额仍需验证。
+
+独立的账本探测沿用原累计资产预算 2,000,000 字节，首尝试实际写入额度内产物，第二次尝试多写 1 字节在预留时被拒绝，未生成超限文件。该证据覆盖受账本独占中介的固定写入，MXC 输出目录的硬配额仍为 `NOT_RUN`。报告保留未运行原因，实测失败或 worker 无法完成时命令返回非零。
 
 此次观察属于本机工程预检。原门槛仍要求正式启动器、环境标识、独立签名审计、完整网络与资源限额证据，以及 broker、独立采集和评审资格。正式 M7 为 `BLOCKED`，trials 为 0。

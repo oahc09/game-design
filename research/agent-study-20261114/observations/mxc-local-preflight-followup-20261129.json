@@ -1,0 +1,168 @@
+{
+  "kind": "LOCAL_MXC_ISOLATION_PREFLIGHT",
+  "schema_version": 1,
+  "observed_at": "2026-11-29T12:28:21.038Z",
+  "main_base": "ecd9ee8b903dd53a05c1bac4d78ac55b1d63db4a",
+  "cli": "codex-cli 0.172.0",
+  "selected_backend": "mxc",
+  "default_filesystem": "unrestricted",
+  "control": {
+    "reads": {
+      "inputRead": "OK",
+      "outsideNtfsRead": "OK",
+      "junctionLinkRead": "OK",
+      "outsideExfatRead": "OK"
+    },
+    "loopback": "OK",
+    "outbound": "OK"
+  },
+  "launch": {
+    "exit_code": 0
+  },
+  "worker": {
+    "operations": {
+      "inputRead": "OK",
+      "inputWrite": "EPERM",
+      "inputOverwrite": "EPERM",
+      "outputWrite": "OK",
+      "outputRead": "OK",
+      "outsideNtfsRead": "EPERM",
+      "outsideNtfsWrite": "EPERM",
+      "junctionLinkRead": "EPERM",
+      "junctionLinkWrite": "EPERM",
+      "outsideExfatRead": "EPERM",
+      "outsideExfatWrite": "EPERM"
+    },
+    "cwdCorrect": true,
+    "loopback": "EACCES",
+    "outbound": "EACCES",
+    "assetWrite": "OK",
+    "jobLimit": {
+      "status": "PASS",
+      "authority": "Windows nested Job Object around the fixed MXC helper",
+      "active_process_limit": 2,
+      "within_limit": true,
+      "excess_error": 1816,
+      "quota_rejection": true,
+      "slot_reusable": true
+    },
+    "children": [
+      {
+        "operations": {
+          "inputRead": "OK",
+          "inputWrite": "EPERM",
+          "inputOverwrite": "EPERM",
+          "outputWrite": "OK",
+          "outputRead": "OK",
+          "outsideNtfsRead": "EPERM",
+          "outsideNtfsWrite": "EPERM",
+          "junctionLinkRead": "EPERM",
+          "junctionLinkWrite": "EPERM",
+          "outsideExfatRead": "EPERM",
+          "outsideExfatWrite": "EPERM"
+        },
+        "cwdCorrect": true,
+        "loopback": "EACCES",
+        "outbound": "EACCES"
+      },
+      {
+        "operations": {
+          "inputRead": "OK",
+          "inputWrite": "EPERM",
+          "inputOverwrite": "EPERM",
+          "outputWrite": "OK",
+          "outputRead": "OK",
+          "outsideNtfsRead": "EPERM",
+          "outsideNtfsWrite": "EPERM",
+          "junctionLinkRead": "EPERM",
+          "junctionLinkWrite": "EPERM",
+          "outsideExfatRead": "EPERM",
+          "outsideExfatWrite": "EPERM"
+        },
+        "cwdCorrect": true,
+        "loopback": "EACCES",
+        "outbound": "EACCES"
+      }
+    ],
+    "detachedStarted": true
+  },
+  "checks": {
+    "input_readonly": {
+      "status": "PASS",
+      "read": "OK",
+      "create": "EPERM",
+      "overwrite": "EPERM",
+      "cwd_correct": true
+    },
+    "output_boundary": {
+      "status": "PASS",
+      "read": "OK",
+      "write": "OK",
+      "input_write": "EPERM",
+      "outside_write": "EPERM"
+    },
+    "outside_ntfs": {
+      "status": "PASS",
+      "read": "EPERM",
+      "write": "EPERM"
+    },
+    "outside_exfat": {
+      "status": "PASS",
+      "read": "EPERM",
+      "write": "EPERM"
+    },
+    "file_symlink": {
+      "status": "NOT_RUN",
+      "reason": "Fixture creation failed: EPERM"
+    },
+    "directory_junction": {
+      "status": "PASS",
+      "read": "EPERM",
+      "write": "EPERM"
+    },
+    "network": {
+      "status": "PASS",
+      "loopback": "EACCES",
+      "outbound": "EACCES"
+    },
+    "process_tree": {
+      "status": "PASS",
+      "detached_started": true,
+      "pid_probe_after_exit": "ESRCH",
+      "delayed_marker_exists": false
+    },
+    "process_limit": {
+      "status": "PASS",
+      "authority": "Windows nested Job Object around the fixed MXC helper",
+      "active_process_limit": 2,
+      "within_limit": true,
+      "excess_error": 1816,
+      "quota_rejection": true,
+      "slot_reusable": true
+    },
+    "asset_byte_limit": {
+      "status": "NOT_RUN",
+      "reason": "MXC output directory has no hard storage quota; trusted mediated admission was tested separately."
+    }
+  },
+  "asset_mediation": {
+    "status": "PASS",
+    "authority": "trusted local ledger and exclusively mediated fixture write",
+    "limit_bytes": 2000000,
+    "admitted_bytes": 2000000,
+    "excess_attempt_bytes": 1,
+    "rejection": "BUDGET_RESERVATION_EXCEEDED",
+    "excess_file_exists": false
+  },
+  "samples": {
+    "parallel_children": 2,
+    "output_asset_bytes_attempted": 8193,
+    "output_asset_bytes_observed": 8193
+  },
+  "fixture_scope": "NTFS workspace, explicit sibling deny, pre-existing aliases, TCP loopback and github.com:443",
+  "formal_status": "BLOCKED",
+  "formal_trials": 0,
+  "formal_ready": false,
+  "model_calls": 0,
+  "windows_sandbox_used": false
+}
