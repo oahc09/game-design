@@ -175,19 +175,22 @@ const clearImports = document.getElementById('clear-imports');
 const backupImports = document.getElementById('backup-imports');
 const restoreBackup = document.getElementById('restore-backup');
 const undoRestore = document.getElementById('undo-restore');
-let lastRestore = null;
+const restoreBatches = document.getElementById('restore-batches');
+let restoreHistory = [];
 
 function readImportState() {
   const state = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
-  if (Array.isArray(state)) return {entries: state, restore: null};
+  if (Array.isArray(state)) return {entries: state, restores: []};
   if (!Array.isArray(state?.entries)) throw new Error('导入存储格式无效');
-  return state;
+  if (state.restores !== undefined && !Array.isArray(state.restores)) throw new Error('恢复历史存储格式无效');
+  return {entries: state.entries, restores: state.restores ?? (state.restore ? [state.restore] : [])};
 }
 
 const readImports = () => readImportState().entries;
 const writeImportState = state => localStorage.setItem(storageKey, JSON.stringify(state));
-const undoValues = () => lastRestore && lastRestore.undone_count === null
-  ? Array.from(importedReports).filter(([, entry]) => entry.restoreId === lastRestore.id).map(([value]) => value)
+const selectedRestore = () => restoreHistory.find(batch => batch.id === restoreBatches.value);
+const undoValues = batch => batch && batch.undone_count === null
+  ? Array.from(importedReports).filter(([, entry]) => entry.restoreId === batch.id).map(([value]) => value)
   : [];
 
 function persistImports(entries, restore = null) {
@@ -203,9 +206,12 @@ function persistImports(entries, restore = null) {
       state.entries.push(record);
       inserted.push(entry);
     }
-    if (restore) state.restore = restore;
+    if (restore) state.restores.push(restore);
     writeImportState(state);
-    if (restore) for (const entry of inserted) entry.restoreId = restore.id;
+    if (restore) {
+      restoreHistory = state.restores;
+      for (const entry of inserted) entry.restoreId = restore.id;
+    }
     return '，已保存在本浏览器';
   } catch {
     return '，无法保存，仅在当前页面可用';
@@ -217,16 +223,20 @@ function removeImports(values, {all = false, undoId = null} = {}) {
   const removedFingerprints = new Set(removed.map(item => item.fingerprint));
   try {
     const state = readImportState();
-    if (undoId && state.restore?.id !== undoId) {
-      importStatus.textContent = '最近一次恢复已变更，请刷新后再试';
+    const batch = undoId && state.restores.find(item => item.id === undoId);
+    if (undoId && (!batch || batch.undone_count !== null)) {
+      importStatus.textContent = '所选批次已变更，请刷新后再试';
       return false;
     }
     const originalCount = state.entries.length;
     state.entries = all ? [] : state.entries.filter(entry =>
       (undoId && entry.restore_id !== undoId) || !removedFingerprints.has(JSON.stringify(entry.report)));
-    if (undoId) state.restore = {...state.restore, undone_count: originalCount - state.entries.length};
+    if (batch) {
+      batch.undone_count = originalCount - state.entries.length;
+      batch.undone_at = new Date().toISOString();
+    }
     writeImportState(state);
-    if (undoId) lastRestore = state.restore;
+    if (batch) restoreHistory = state.restores;
   } catch {
     importStatus.textContent = '无法更新本地存储，导入记录已保留';
     return false;
@@ -264,7 +274,7 @@ function renderImports() {
     importList.append(item);
   }
   clearImports.disabled = backupImports.disabled = !importedReports.size;
-  undoRestore.disabled = !undoValues().length;
+  undoRestore.disabled = !undoValues(selectedRestore()).length;
   document.getElementById('imports-empty').hidden = Boolean(importedReports.size);
 }
 
@@ -370,8 +380,13 @@ for (const [button, checked] of [[selectVisible, true], [clearVisible, false]]) 
   });
 }
 document.getElementById('cancel-restore').addEventListener('click', closeRestorePreview);
-function showRestoreResult({restored, skipped, undone_count}) {
+function showRestoreResult() {
   const result = document.getElementById('restore-result');
+  const batch = selectedRestore();
+  result.hidden = !batch;
+  undoRestore.disabled = !undoValues(batch).length;
+  if (!batch) return;
+  const {restored, skipped, undone_count, undone_at} = batch;
   for (const [id, names] of [['restore-added', restored], ['restore-skipped', skipped]]) {
     const list = document.getElementById(id);
     list.replaceChildren();
@@ -382,14 +397,28 @@ function showRestoreResult({restored, skipped, undone_count}) {
     }
   }
   document.getElementById('restore-undo-status').textContent = undone_count === null
-    ? '' : '已撤销最近一次恢复，移除 ' + undone_count + ' 份新增报告';
-  result.hidden = false;
+    ? '' : '已撤销该批次，移除 ' + undone_count + ' 份新增报告' + (undone_at ? ' · ' + undone_at : '');
 }
 
+function renderRestoreHistory(preferredId) {
+  restoreBatches.replaceChildren();
+  for (const [index, batch] of [...restoreHistory].reverse().entries()) {
+    const option = document.createElement('option');
+    option.value = batch.id;
+    option.textContent = (restoreHistory.length - index) + ' · ' + (batch.started_at || '旧版恢复记录')
+      + ' · 恢复 ' + batch.restored.length + ' 份' + (batch.undone_count === null ? '' : ' · 已撤销');
+    restoreBatches.add(option);
+  }
+  if (restoreHistory.some(batch => batch.id === preferredId)) restoreBatches.value = preferredId;
+  showRestoreResult();
+}
+
+restoreBatches.addEventListener('change', showRestoreResult);
 undoRestore.addEventListener('click', () => {
-  const values = undoValues();
-  if (!values.length || !removeImports(values, {undoId: lastRestore.id})) return;
-  showRestoreResult(lastRestore);
+  const batch = selectedRestore();
+  const values = undoValues(batch);
+  if (!values.length || !removeImports(values, {undoId: batch.id})) return;
+  renderRestoreHistory(batch.id);
 });
 
 confirmRestore.addEventListener('click', () => {
@@ -417,11 +446,12 @@ confirmRestore.addEventListener('click', () => {
       restored.push(name);
     }
   }
-  lastRestore = {id: crypto.randomUUID(), restored, skipped, undone_count: null};
-  const storageStatus = persistImports(added.map(value => importedReports.get(value)), lastRestore);
+  const batch = {id: crypto.randomUUID(), started_at: new Date().toISOString(), restored, skipped, undone_count: null};
+  restoreHistory.push(batch);
+  const storageStatus = persistImports(added.map(value => importedReports.get(value)), batch);
   closeRestorePreview();
   renderImports();
-  showRestoreResult(lastRestore);
+  renderRestoreHistory(batch.id);
   importStatus.textContent = '已恢复 ' + restored.length + ' 份，跳过 ' + skipped.length + ' 份' + storageStatus;
 });
 
@@ -452,13 +482,10 @@ try {
   for (const entry of state.entries) {
     addImportedReport({...prepareImportedReport(entry.name, entry.report), restoreId: entry.restore_id});
   }
-  const detail = state.restore;
-  if (typeof detail?.id === 'string'
+  restoreHistory = state.restores.filter(detail => typeof detail?.id === 'string'
     && [detail.restored, detail.skipped].every(list => Array.isArray(list) && list.every(name => typeof name === 'string'))
-    && (detail.undone_count === null || Number.isInteger(detail.undone_count) && detail.undone_count >= 0)) {
-    lastRestore = detail;
-    showRestoreResult(lastRestore);
-  }
+    && (detail.undone_count === null || Number.isInteger(detail.undone_count) && detail.undone_count >= 0));
+  renderRestoreHistory();
   if (importedReports.size) importStatus.textContent = '已恢复 ' + importedReports.size + ' 份本地导入报告';
 } catch {
   importStatus.textContent = '无法读取本地导入记录，可重新导入并在当前页面使用';
@@ -608,7 +635,7 @@ a:focus-visible { outline: 3px solid #307257; }
 #imported-reports span { overflow-wrap: anywhere; min-width: 0; }
 #imported-reports button { flex-shrink: 0; }
 #import-management button:disabled { opacity: .55; }
-#restore-preview, #restore-result { margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
+#restore-preview, #restore-result { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
 #restore-preview legend, #restore-result legend { font-weight: 700; }
 #restore-preview-items { padding: 0; list-style: none; }
 #restore-filters { margin-top: 10px; }
@@ -616,6 +643,8 @@ a:focus-visible { outline: 3px solid #307257; }
   color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; box-sizing: border-box;
 }
 #restore-result li { overflow-wrap: anywhere; }
+#restore-result label { display: grid; gap: 4px; }
+#restore-result select { min-width: 0; max-width: 100%; font: inherit; }
 #restore-preview-items label { display: flex; gap: 6px; align-items: start; padding: 4px 0; overflow-wrap: anywhere; }
 .import-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .import-actions label { display: grid; gap: 4px; max-width: 100%; min-width: 0; font-size: .9rem; }
@@ -673,10 +702,11 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <button type="button" id="cancel-restore">取消预览</button>
 </fieldset>
 <fieldset id="restore-result" hidden>
-<legend>本次恢复结果</legend>
+<legend>备份恢复历史</legend>
+<label>恢复批次 <select id="restore-batches"></select></label>
 <h4>已恢复</h4><ul id="restore-added"></ul>
 <h4>已跳过</h4><ul id="restore-skipped"></ul>
-<button type="button" id="undo-restore" disabled>撤销最近一次恢复</button>
+<button type="button" id="undo-restore" disabled>撤销所选批次</button>
 <p id="restore-undo-status" role="status"></p>
 </fieldset>
 </div>
