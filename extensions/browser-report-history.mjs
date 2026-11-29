@@ -532,6 +532,10 @@ const historyViewBackupKind = 'browser-report-restore-view-backup';
 const historyViewPreview = document.getElementById('restore-view-preview');
 const historyViewPreviewItems = document.getElementById('restore-view-preview-items');
 const historyViewConfirm = document.getElementById('confirm-restore-views');
+const historyViewPreviewSearch = document.getElementById('restore-view-preview-search');
+const historyViewPreviewDuplicates = document.getElementById('restore-view-preview-duplicates');
+const historyViewSelectVisible = document.getElementById('select-visible-restore-views');
+const historyViewClearVisible = document.getElementById('clear-visible-restore-views');
 let pendingHistoryViews = null;
 let historyViews = [];
 let historyView = null;
@@ -681,6 +685,7 @@ historyViewBackup.addEventListener('click', () => {
 
 function closeHistoryViewPreview() {
   pendingHistoryViews = null;
+  historyViewPreviewSearch.value = historyViewPreviewDuplicates.value = '';
   historyViewPreview.hidden = true;
   historyViewPreviewItems.replaceChildren();
   historyViewConfirm.disabled = true;
@@ -713,13 +718,47 @@ function renderHistoryViewPreview() {
   }
   document.getElementById('restore-view-preview-summary').textContent = '可恢复 ' + recoverable + ' 份 · 重复 '
     + (pendingHistoryViews.length - recoverable) + ' 份';
-  historyViewConfirm.disabled = !historyViewPreviewItems.querySelector('input:checked');
+  filterHistoryViewPreview();
   historyViewPreview.hidden = false;
 }
 
-historyViewPreviewItems.addEventListener('change', () => {
-  historyViewConfirm.disabled = !historyViewPreviewItems.querySelector('input:checked');
-});
+function visibleHistoryViewCheckboxes() {
+  return [...historyViewPreviewItems.querySelectorAll('li:not([hidden]) input:not(:disabled)')];
+}
+
+function syncHistoryViewSelection() {
+  const visible = visibleHistoryViewCheckboxes();
+  const selected = historyViewPreviewItems.querySelectorAll('input:checked:not(:disabled)').length;
+  historyViewSelectVisible.disabled = !visible.some(input => !input.checked);
+  historyViewClearVisible.disabled = !visible.some(input => input.checked);
+  historyViewConfirm.disabled = !selected;
+  document.getElementById('restore-view-preview-selection').textContent = '显示 '
+    + historyViewPreviewItems.querySelectorAll('li:not([hidden])').length
+    + ' / ' + pendingHistoryViews.length + ' 份 · 已勾选 ' + selected + ' 份';
+}
+
+function filterHistoryViewPreview() {
+  if (!pendingHistoryViews) return;
+  const query = historyViewPreviewSearch.value.trim().toLowerCase();
+  const status = historyViewPreviewDuplicates.value;
+  for (const item of historyViewPreviewItems.children) {
+    const input = item.querySelector('input');
+    const view = pendingHistoryViews[Number(input.value)];
+    item.hidden = !view.name.toLowerCase().includes(query)
+      || (status !== '' && input.disabled !== (status === 'yes'));
+  }
+  syncHistoryViewSelection();
+}
+
+historyViewPreviewSearch.addEventListener('input', filterHistoryViewPreview);
+historyViewPreviewDuplicates.addEventListener('change', filterHistoryViewPreview);
+historyViewPreviewItems.addEventListener('change', syncHistoryViewSelection);
+for (const [button, checked] of [[historyViewSelectVisible, true], [historyViewClearVisible, false]]) {
+  button.addEventListener('click', () => {
+    for (const input of visibleHistoryViewCheckboxes()) input.checked = checked;
+    syncHistoryViewSelection();
+  });
+}
 
 historyViewConfirm.addEventListener('click', () => {
   if (!pendingHistoryViews) return;
@@ -1131,6 +1170,17 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <fieldset id="restore-view-preview" hidden>
 <legend>查看记录备份预览</legend>
 <p id="restore-view-preview-summary" role="status"></p>
+<div class="import-actions" role="group" aria-label="查看记录备份筛选">
+<label>搜索记录名<input type="search" id="restore-view-preview-search"></label>
+<label>重复状态<select id="restore-view-preview-duplicates">
+<option value="">全部记录</option><option value="no">可恢复</option><option value="yes">重复</option>
+</select></label>
+</div>
+<p id="restore-view-preview-selection" role="status"></p>
+<div class="import-actions">
+<button type="button" id="select-visible-restore-views" disabled>全选可见可恢复项</button>
+<button type="button" id="clear-visible-restore-views" disabled>取消勾选可见项</button>
+</div>
 <ul id="restore-view-preview-items"></ul>
 <button type="button" id="confirm-restore-views" disabled>恢复勾选记录</button>
 <button type="button" id="cancel-restore-views">取消预览</button>
