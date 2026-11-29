@@ -427,23 +427,25 @@ function filteredRestoreHistory() {
     date_to_utc: batchTo.value,
     undo_status: batchUndoStatus.value,
   };
+  const batches = restoreHistory.map((batch, index) => ({...batch, number: index + 1}))
+    .sort((a, b) => (Date.parse(b.started_at) || 0) - (Date.parse(a.started_at) || 0) || b.number - a.number);
+  return {filters, ...filterRestoreBatches(batches, filters)};
+}
+
+function filterRestoreBatches(records, filters) {
   const {report_name, date_from_utc: from, date_to_utc: to, undo_status: undo} = filters;
   const invalidRange = Boolean(from && to && from > to);
   const query = report_name.toLowerCase();
-  const batches = invalidRange ? [] : restoreHistory.map((batch, index) => ({
-    ...batch,
-    number: index + 1,
-  })).sort((a, b) => (Date.parse(b.started_at) || 0) - (Date.parse(a.started_at) || 0) || b.number - a.number)
-    .filter(batch => {
-      const names = [...batch.restored, ...batch.skipped.map(item => item.replace(/ · (重复|未勾选)$/, ''))];
-      const timestamp = Date.parse(batch.started_at);
-      const date = Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : '';
-      const undoStatus = batch.undone_count === null ? 'pending' : 'undone';
-      return (!query || names.some(name => name.toLowerCase().includes(query)))
-        && (!(from || to) || Boolean(date && (!from || date >= from) && (!to || date <= to)))
-        && (!undo || undo === undoStatus);
-    });
-  return {filters, invalidRange, batches};
+  const batches = invalidRange ? [] : records.filter(batch => {
+    const names = [...batch.restored, ...batch.skipped.map(item => item.replace(/ · (重复|未勾选)$/, ''))];
+    const timestamp = Date.parse(batch.started_at);
+    const date = Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : '';
+    const undoStatus = batch.undone_count === null ? 'pending' : 'undone';
+    return (!query || names.some(name => name.toLowerCase().includes(query)))
+      && (!(from || to) || Boolean(date && (!from || date >= from) && (!to || date <= to)))
+      && (!undo || undo === undoStatus);
+  });
+  return {invalidRange, batches};
 }
 
 function renderRestoreHistory(preferredId = restoreBatches.value) {
@@ -495,17 +497,78 @@ document.getElementById('export-batches-html').addEventListener('click', () => {
   for (const batch of report.batches) {
     const section = main.appendChild(doc.createElement('section'));
     section.className = 'restore-export-batch';
-    addText(section, 'h2', '批次 ' + batch.number + ' · ' + (batch.started_at || '旧版恢复记录'));
-    for (const [label, names] of [['已恢复', batch.restored], ['已跳过', batch.skipped]]) {
-      addText(section, 'h3', label + ' ' + names.length + ' 份');
-      const list = section.appendChild(doc.createElement('ul'));
-      for (const item of names.length ? names : ['无']) addText(list, 'li', item);
-    }
-    addText(section, 'h3', '撤销明细');
-    addText(section, 'p', batch.undone_count === null ? '未撤销' : '已撤销 · 移除 '
-      + batch.undone_count + ' 份新增报告' + (batch.undone_at ? ' · ' + batch.undone_at : ''));
+    addText(section, 'h2', restoreBatchTitle(batch));
+    appendRestoreBatchDetails(section, batch);
   }
   downloadReportDocument(doc, 'browser-restore-history.html');
+});
+
+function restoreBatchTitle(batch) {
+  return '批次 ' + batch.number + ' · ' + (batch.started_at || '旧版恢复记录');
+}
+
+function appendRestoreBatchDetails(section, batch) {
+  const doc = section.ownerDocument;
+  for (const [label, names] of [['已恢复', batch.restored], ['已跳过', batch.skipped]]) {
+    addText(section, 'h3', label + ' ' + names.length + ' 份');
+    const list = section.appendChild(doc.createElement('ul'));
+    for (const item of names.length ? names : ['无']) addText(list, 'li', item);
+  }
+  addText(section, 'h3', '撤销明细');
+  addText(section, 'p', batch.undone_count === null ? '未撤销' : '已撤销 · 移除 '
+    + batch.undone_count + ' 份新增报告' + (batch.undone_at ? ' · ' + batch.undone_at : ''));
+}
+
+const historyFile = document.getElementById('restore-history-file');
+const historyFileStatus = document.getElementById('restore-history-file-status');
+const historyViewer = document.getElementById('restore-history-viewer');
+const historyViewerFilters = document.getElementById('restore-history-viewer-filters');
+const historyViewerResults = document.getElementById('restore-history-viewer-results');
+let viewedBatches = [];
+
+function renderViewedBatches() {
+  const filters = Object.fromEntries(new FormData(historyViewerFilters));
+  filters.report_name = filters.report_name.trim();
+  const {batches, invalidRange} = filterRestoreBatches(viewedBatches, filters);
+  document.getElementById('restore-history-viewer-count').textContent = invalidRange
+    ? '开始日期不能晚于结束日期'
+    : '显示 ' + batches.length + ' / ' + viewedBatches.length + ' 批';
+  historyViewerResults.replaceChildren();
+  for (const batch of batches) {
+    const details = historyViewerResults.appendChild(document.createElement('details'));
+    details.className = 'restore-export-batch';
+    addText(details, 'summary', restoreBatchTitle(batch) + (batch.undone_count === null ? ' · 未撤销' : ' · 已撤销'));
+    appendRestoreBatchDetails(details, batch);
+  }
+}
+
+historyViewerFilters.addEventListener('input', renderViewedBatches);
+historyViewerFilters.addEventListener('submit', event => event.preventDefault());
+historyFile.addEventListener('change', async () => {
+  const file = historyFile.files[0];
+  if (!file) return;
+  try {
+    const report = JSON.parse(await file.text());
+    if (historyFile.files[0] !== file) return;
+    if (report?.kind !== 'browser-report-restore-history' || report.schema_version !== 1
+      || !Array.isArray(report.batches) || !report.batches.every(batch => Number.isSafeInteger(batch?.number)
+        && batch.number > 0
+        && (batch.started_at === undefined || typeof batch.started_at === 'string')
+        && (batch.undone_at === undefined || typeof batch.undone_at === 'string')
+        && [batch.restored, batch.skipped].every(list => Array.isArray(list) && list.every(name => typeof name === 'string'))
+        && (batch.undone_count === null || Number.isSafeInteger(batch.undone_count) && batch.undone_count >= 0))) {
+      throw new Error('需要版本 1 的恢复历史导出文件');
+    }
+    viewedBatches = report.batches;
+    historyViewerFilters.reset();
+    historyViewer.hidden = false;
+    renderViewedBatches();
+    historyFileStatus.textContent = '正在查看 ' + file.name;
+  } catch (error) {
+    if (historyFile.files[0] === file) historyFileStatus.textContent = '无法打开 ' + file.name + ' · ' + error.message;
+  } finally {
+    if (historyFile.files[0] === file) historyFile.value = '';
+  }
 });
 
 batchSearch.addEventListener('input', () => renderRestoreHistory());
@@ -739,16 +802,16 @@ a:focus-visible { outline: 3px solid #307257; }
 #imported-reports span { overflow-wrap: anywhere; min-width: 0; }
 #imported-reports button { flex-shrink: 0; }
 #import-management button:disabled { opacity: .55; }
-#restore-preview, #restore-history { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
-#restore-preview legend, #restore-history legend { font-weight: 700; }
+#restore-preview, #restore-history, #restore-history-file-panel { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid #d4e2d7; border-radius: 6px; background: #fcfefa; }
+#restore-preview legend, #restore-history legend, #restore-history-file-panel legend { font-weight: 700; }
 #restore-preview-items { padding: 0; list-style: none; }
 #restore-filters { margin-top: 10px; }
 #restore-filters select, #restore-filters input {
   color: inherit; background: #fcfefa; border: 1px solid #869f90; border-radius: 6px; padding: 7px; box-sizing: border-box;
 }
 #restore-result li { overflow-wrap: anywhere; }
-#restore-history label { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
-#restore-history select, #restore-history input { min-width: 0; max-width: 100%; font: inherit; }
+#restore-history label, #restore-history-file-panel label { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
+#restore-history select, #restore-history input, #restore-history-file-panel input, #restore-history-file-panel select { min-width: 0; max-width: 100%; font: inherit; }
 #batch-filters { margin: 8px 0; }
 .restore-export-batch { background: #fcfefa; border: 1px solid #d4e2d7; border-radius: 6px; padding: 12px; margin-top: 12px; overflow-wrap: anywhere; }
 .restore-export-batch h2 { margin-top: 0; }
@@ -830,6 +893,22 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 <h4>已跳过</h4><ul id="restore-skipped"></ul>
 <button type="button" id="undo-restore" disabled>撤销所选批次</button>
 <p id="restore-undo-status" role="status"></p>
+</div></fieldset>
+<fieldset id="restore-history-file-panel">
+<legend>查看导出的恢复历史</legend>
+<label>导入恢复历史 JSON<input type="file" id="restore-history-file" accept=".json,application/json"></label>
+<p id="restore-history-file-status" role="status"></p>
+<div id="restore-history-viewer" hidden>
+<form id="restore-history-viewer-filters" class="import-actions" aria-label="导入的恢复历史筛选">
+<label>搜索报告名<input name="report_name" type="search"></label>
+<label>开始日期（UTC）<input name="date_from_utc" type="date"></label>
+<label>结束日期（UTC）<input name="date_to_utc" type="date"></label>
+<label>撤销状态<select name="undo_status">
+<option value="">全部状态</option><option value="pending">未撤销</option><option value="undone">已撤销</option>
+</select></label>
+</form>
+<p id="restore-history-viewer-count" role="status"></p>
+<div id="restore-history-viewer-results"></div>
 </div></fieldset>
 </div>
 <form id="report-compare">
