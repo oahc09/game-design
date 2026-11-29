@@ -64,6 +64,8 @@ npx playwright install chromium
 node extensions/run-browser-check.mjs --baseline output/browser-check/baseline.json --report output/browser-check/current.json
 ```
 
+对比结果另存为同目录的 `current.comparison.json`，路径由当前报告名派生。JSON 包含基线与当前报告路径、八个场景两次的状态、耗时、错误、耗时差、变化标记及回归汇总。任一耗时未测时，耗时差为 `null`。终端逐项说明和汇总继续输出，已存在的对比文件会保留。
+
 当前报告与基线须使用不同路径。当前验收有场景未通过，或对比发现回归或新失败，命令返回非零。基线格式错误时，已生成的当前报告仍保留，命令返回 2。当前报告的 `exit_code` 记录的是浏览器验收结果。
 
 传入两份一键验收生成的 JSON 报告，先基线、后当前。

@@ -127,7 +127,15 @@ try {
 if (saved && baselinePath) {
   try {
     const comparison = await compareBrowserReports(baselinePath, reportPath);
-    process.exitCode ||= comparison;
+    process.exitCode ||= comparison.exit_code;
+    const comparisonPath = reportPath.replace(/\.json$/i, '') + '.comparison.json';
+    try {
+      await writeFile(comparisonPath, JSON.stringify(comparison, null, 2) + '\n', {flag: 'wx'});
+      console.log(`对比 JSON 报告 ${comparisonPath}`);
+    } catch (error) {
+      console.error('无法保存对比 JSON 报告：' + error.message);
+      process.exitCode ||= 1;
+    }
   } catch (error) {
     console.error('报告对比失败：' + error.message);
     process.exitCode = interrupted || 2;

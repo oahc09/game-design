@@ -38,11 +38,10 @@ async function readReport(path) {
   }
 }
 
-function durationText(base, current) {
+function durationText(base, current, delta) {
   const value = ms => ms === null ? '未测' : ms + ' ms';
   const times = value(base) + ' → ' + value(current);
-  if (base === null || current === null) return times + '（无可比耗时）';
-  const delta = current - base;
+  if (delta === null) return times + '（无可比耗时）';
   return times + '（' + (delta > 0 ? '+' : '') + delta + ' ms）';
 }
 
@@ -53,6 +52,7 @@ function reason(label, error) {
 export async function compareBrowserReports(basePath, currentPath) {
   const [base, current] = await Promise.all([readReport(basePath), readReport(currentPath)]);
   let regressions = 0, newFailures = 0, recovered = 0;
+  const results = [];
   console.log(`浏览器验收对比：基线 ${base.status} → 当前 ${current.status}`);
   for (const {key, title} of cases) {
     const before = base.results.get(key);
@@ -60,6 +60,19 @@ export async function compareBrowserReports(basePath, currentPath) {
     const regression = before.status === 'PASS' && after.status !== 'PASS';
     const newFailure = after.status === 'FAIL' && before.status !== 'FAIL';
     const recovery = before.status !== 'PASS' && after.status === 'PASS';
+    const delta = before.duration_ms === null || after.duration_ms === null
+      ? null : after.duration_ms - before.duration_ms;
+    const sceneResult = ({status, duration_ms, error}) => ({status, duration_ms, error});
+    results.push({
+      game: before.game,
+      scene: before.scene,
+      baseline: sceneResult(before),
+      current: sceneResult(after),
+      duration_delta_ms: delta,
+      regression,
+      new_failure: newFailure,
+      recovered: recovery,
+    });
     if (regression) regressions++;
     if (newFailure) newFailures++;
     if (recovery) recovered++;
@@ -68,7 +81,7 @@ export async function compareBrowserReports(basePath, currentPath) {
     if (newFailure) labels.push('新失败');
     if (recovery) labels.push('已恢复');
     const change = labels.length ? ' [' + labels.join('／') + ']' : '';
-    console.log(`${title}：${before.status} → ${after.status}${change} · ${durationText(before.duration_ms, after.duration_ms)}`);
+    console.log(`${title}：${before.status} → ${after.status}${change} · ${durationText(before.duration_ms, after.duration_ms, delta)}`);
     if (before.error && before.error === after.error) reason('两次原因', before.error);
     else {
       if (before.error) reason('基线原因', before.error);
@@ -76,7 +89,15 @@ export async function compareBrowserReports(basePath, currentPath) {
     }
   }
   console.log(`汇总：8 个场景，${regressions} 项回归，${newFailures} 项新失败，${recovered} 项恢复`);
-  return regressions || newFailures ? 1 : 0;
+  return {
+    schema_version: 1,
+    kind: 'browser-report-comparison',
+    baseline: {path: resolve(basePath), status: base.status},
+    current: {path: resolve(currentPath), status: current.status},
+    summary: {scenes: results.length, regressions, new_failures: newFailures, recovered},
+    exit_code: regressions || newFailures ? 1 : 0,
+    results,
+  };
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
@@ -86,7 +107,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     process.exitCode = 2;
   } else {
     try {
-      process.exitCode = await compareBrowserReports(...args);
+      process.exitCode = (await compareBrowserReports(...args)).exit_code;
     } catch (error) {
       console.error(error.message);
       process.exitCode = 2;
