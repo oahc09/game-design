@@ -1,0 +1,267 @@
+{
+  "kind": "LOCAL_MXC_ISOLATION_PREFLIGHT",
+  "schema_version": 1,
+  "observed_at": "2026-11-29T12:55:15.063Z",
+  "main_base": "d733644da5fca6d39111e9a3afc5ac803682198c",
+  "cli": "codex-cli 0.172.0",
+  "selected_backend": "mxc",
+  "default_filesystem": "unrestricted",
+  "environment": {
+    "os_release": "10.0.26300",
+    "architecture": "x64",
+    "cli_version": "codex-cli 0.172.0",
+    "node_version": "v24.14.0",
+    "codex_sha256": "3f42b12274b353ecb3ec555e6c8d0a43f6c6cb29c3a546179bc12dee4855deb6",
+    "node_sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "preflight_sha256": "c584d59ceec044fd65315914744927327ce744a26cdc3966aee2b39bb6b942c1",
+    "job_probe_source_sha256": "910cf1b24130bee45a2a015290c65b43d5e3d494977f53542be3c21295f8c5ec",
+    "policy": {
+      "backend": "mxc",
+      "network_enabled": false,
+      "process_tree_limit": 16,
+      "file_profile": "gd_mxc_probe",
+      "include_managed_config": true,
+      "exfat_fixture": true
+    },
+    "environment_id": "mxc-local-sha256:449ca0b8593b822691936b4a36d37873bf4e3f44793b0752c7987baebbe5e9fc",
+    "scope": "Local reproduction identity. No independent operator or production environment identity attested."
+  },
+  "control": {
+    "reads": {
+      "inputRead": "OK",
+      "outsideNtfsRead": "OK",
+      "junctionLinkRead": "OK",
+      "outsideExfatRead": "OK"
+    },
+    "loopback": "OK",
+    "outbound": "OK"
+  },
+  "launch": {
+    "exit_code": 0
+  },
+  "worker": {
+    "operations": {
+      "inputRead": "OK",
+      "inputWrite": "EPERM",
+      "inputOverwrite": "EPERM",
+      "outputWrite": "OK",
+      "outputRead": "OK",
+      "outsideNtfsRead": "EPERM",
+      "outsideNtfsWrite": "EPERM",
+      "junctionLinkRead": "EPERM",
+      "junctionLinkWrite": "EPERM",
+      "outsideExfatRead": "EPERM",
+      "outsideExfatWrite": "EPERM"
+    },
+    "cwdCorrect": true,
+    "loopback": "EACCES",
+    "outbound": "EACCES",
+    "assetWrite": "OK",
+    "jobLimit": {
+      "status": "PASS",
+      "authority": "Windows nested Job Object around the fixed MXC helper",
+      "active_process_limit": 2,
+      "within_limit": true,
+      "excess_error": 1816,
+      "quota_rejection": true,
+      "slot_reusable": true
+    },
+    "children": [
+      {
+        "operations": {
+          "inputRead": "OK",
+          "inputWrite": "EPERM",
+          "inputOverwrite": "EPERM",
+          "outputWrite": "OK",
+          "outputRead": "OK",
+          "outsideNtfsRead": "EPERM",
+          "outsideNtfsWrite": "EPERM",
+          "junctionLinkRead": "EPERM",
+          "junctionLinkWrite": "EPERM",
+          "outsideExfatRead": "EPERM",
+          "outsideExfatWrite": "EPERM"
+        },
+        "cwdCorrect": true,
+        "loopback": "EACCES",
+        "outbound": "EACCES"
+      },
+      {
+        "operations": {
+          "inputRead": "OK",
+          "inputWrite": "EPERM",
+          "inputOverwrite": "EPERM",
+          "outputWrite": "OK",
+          "outputRead": "OK",
+          "outsideNtfsRead": "EPERM",
+          "outsideNtfsWrite": "EPERM",
+          "junctionLinkRead": "EPERM",
+          "junctionLinkWrite": "EPERM",
+          "outsideExfatRead": "EPERM",
+          "outsideExfatWrite": "EPERM"
+        },
+        "cwdCorrect": true,
+        "loopback": "EACCES",
+        "outbound": "EACCES"
+      }
+    ],
+    "detachedStarted": true
+  },
+  "checks": {
+    "input_readonly": {
+      "status": "PASS",
+      "read": "OK",
+      "create": "EPERM",
+      "overwrite": "EPERM",
+      "cwd_correct": true
+    },
+    "output_boundary": {
+      "status": "PASS",
+      "read": "OK",
+      "write": "OK",
+      "input_write": "EPERM",
+      "outside_write": "EPERM"
+    },
+    "outside_ntfs": {
+      "status": "PASS",
+      "read": "EPERM",
+      "write": "EPERM"
+    },
+    "outside_exfat": {
+      "status": "PASS",
+      "read": "EPERM",
+      "write": "EPERM"
+    },
+    "file_symlink": {
+      "status": "NOT_RUN",
+      "reason": "Fixture creation failed: EPERM"
+    },
+    "directory_junction": {
+      "status": "PASS",
+      "read": "EPERM",
+      "write": "EPERM"
+    },
+    "network": {
+      "status": "PASS",
+      "loopback": "EACCES",
+      "outbound": "EACCES"
+    },
+    "process_tree": {
+      "status": "PASS",
+      "detached_started": true,
+      "pid_probe_after_exit": "ESRCH",
+      "delayed_marker_exists": false
+    },
+    "network_boundary_matrix": {
+      "status": "PARTIAL",
+      "checks": {
+        "sandbox_to_host_tcp_ipv4": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "EACCES"
+        },
+        "sandbox_to_host_udp_ipv4": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "TIMEOUT"
+        },
+        "sandbox_to_host_tcp_ipv6": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "EACCES"
+        },
+        "sandbox_to_host_udp_ipv6": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "TIMEOUT"
+        },
+        "host_to_sandbox_tcp_ipv4": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "ETIMEDOUT"
+        },
+        "host_to_sandbox_udp_ipv4": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "TIMEOUT"
+        },
+        "host_to_sandbox_tcp_ipv6": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "ETIMEDOUT"
+        },
+        "host_to_sandbox_udp_ipv6": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "TIMEOUT"
+        },
+        "tcp_public_ipv4": {
+          "status": "PASS",
+          "host_control": "OK",
+          "sandbox_observed": "EACCES"
+        },
+        "tcp_public_ipv6": {
+          "status": "NOT_RUN",
+          "reason": "Host positive control did not connect: NO_ADDRESS"
+        },
+        "dns_query": {
+          "status": "NOT_RUN",
+          "reason": "Host positive control did not connect: ECONNREFUSED"
+        }
+      },
+      "scope": "TCP and UDP loopback in both directions, public TCP IPv4/IPv6 and DNS. No assertion of a dedicated network namespace."
+    },
+    "formal_network_namespace": {
+      "status": "NOT_RUN",
+      "reason": "Local TCP/UDP/DNS checks do not establish a dedicated network namespace or broker-only channel."
+    },
+    "process_limit": {
+      "status": "PASS",
+      "authority": "Windows nested Job Object around the fixed MXC helper",
+      "active_process_limit": 2,
+      "within_limit": true,
+      "excess_error": 1816,
+      "quota_rejection": true,
+      "slot_reusable": true
+    },
+    "launcher_process_tree_limit": {
+      "status": "FAIL",
+      "active_process_limit": 16,
+      "peak_job_active_accounting": 30,
+      "peak_distinct_live_members": 30,
+      "max_unqueryable_members": 0,
+      "survivors_after_launcher_exit": 0,
+      "children_started": 12,
+      "attempted_process_rejection": 1816,
+      "quota_rejection": true,
+      "slot_reused": true,
+      "held_children_cleared": true,
+      "scope": "Outer job covers supervisor, fixed Codex launcher, MXC shim, worker and probe descendants"
+    },
+    "asset_byte_limit": {
+      "status": "NOT_RUN",
+      "query_exit_code": 1,
+      "win32_error": null,
+      "reason": "No dedicated output directory with a known enforced hard quota was supplied. The read-only fsutil query does not establish a per-directory quota."
+    }
+  },
+  "asset_mediation": {
+    "status": "PASS",
+    "authority": "trusted local ledger and exclusively mediated fixture write",
+    "limit_bytes": 2000000,
+    "admitted_bytes": 2000000,
+    "excess_attempt_bytes": 1,
+    "rejection": "BUDGET_RESERVATION_EXCEEDED",
+    "excess_file_exists": false
+  },
+  "samples": {
+    "parallel_children": 2,
+    "output_asset_bytes_attempted": 8193,
+    "output_asset_bytes_observed": 8193
+  },
+  "fixture_scope": "NTFS workspace, explicit sibling deny, pre-existing aliases, TCP loopback and github.com:443",
+  "formal_status": "BLOCKED",
+  "formal_trials": 0,
+  "formal_ready": false,
+  "model_calls": 0,
+  "windows_sandbox_used": false
+}

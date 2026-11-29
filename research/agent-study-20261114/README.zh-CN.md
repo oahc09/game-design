@@ -68,3 +68,11 @@ node research/agent-study-20261114/mxc-local-preflight.mjs
 独立的账本探测沿用原累计资产预算 2,000,000 字节，首尝试实际写入额度内产物，第二次尝试多写 1 字节在预留时被拒绝，未生成超限文件。该证据覆盖受账本独占中介的固定写入，MXC 输出目录的硬配额仍为 `NOT_RUN`。报告保留未运行原因，实测失败或 worker 无法完成时命令返回非零。
 
 此次观察属于本机工程预检。原门槛仍要求正式启动器、环境标识、独立签名审计、完整网络与资源限额证据，以及 broker、独立采集和评审资格。正式 M7 为 `BLOCKED`，trials 为 0。
+
+### 启动器全进程树、网络和独立审计
+
+[全树与网络补验](observations/mxc-launcher-boundaries-20261129.json)保留了外层 Job 的失败证据。使用原 supervisor 的 16 进程值，固定 worker 启动 12 个子进程后额外创建返回 Win32 1816，释放名额后可再次启动，MXC 退出后的 Job 内只剩监督进程。但是外层 Job 记账和另行枚举的去重存活 PID 峰值均为 30。全树进程上限为 `FAIL`，脚本按原规则返回非零。测试覆盖本机固定启动器及夹具，正式启动器仍待审计。
+
+TCP／UDP 的 IPv4／IPv6 回环双向检查和公网 IPv4 TCP 已验证，宿主正对照成功。公网 IPv6 缺可用地址，系统 DNS 宿主正对照失败，两项为 `NOT_RUN`。原协议要求的独立网络命名空间与 broker 专用通道仍待验。输出卷的只读配额查询退出非零，当前无已知独占硬配额输出目录，资产账本通过结果仍限于受中介的写入。
+
+[待独立签名审计材料](observations/mxc-independent-audit-request-20261129.json)绑定本机环境 ID、CLI／Node 与探测源码摘要和实测证据。独立审计方应复核原门槛与失败项，提供生产环境 ID、启动器／adapter／broker 摘要、公开验签身份、有效期及正式签名，使用既有 `verifyExecutorAudit` 验证。当前材料为未签名请求，正式 M7 保持 `BLOCKED`，trials 为 0。

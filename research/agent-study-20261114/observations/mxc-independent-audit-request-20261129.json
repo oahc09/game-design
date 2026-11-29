@@ -1,0 +1,59 @@
+{
+  "kind": "UNSIGNED_MXC_EXECUTOR_AUDIT_REQUEST",
+  "schema_version": 1,
+  "status": "PENDING_INDEPENDENT_AUDIT",
+  "base_commit": "d733644da5fca6d39111e9a3afc5ac803682198c",
+  "local_environment_id": "mxc-local-sha256:449ca0b8593b822691936b4a36d37873bf4e3f44793b0752c7987baebbe5e9fc",
+  "identity_scope": "Local reproduction identity. No independent operator or production environment identity attested.",
+  "evidence_files": {
+    "research/agent-study-20261114/observations/mxc-launcher-boundaries-20261129.json": "fc88d36f352ddbb71b90b9cd01df045abe004932d23b3651fbb20f365d496f65",
+    "research/agent-study-20261114/mxc-local-preflight.mjs": "c584d59ceec044fd65315914744927327ce744a26cdc3966aee2b39bb6b942c1",
+    "research/agent-study-20261114/mxc-job-probe.cs": "910cf1b24130bee45a2a015290c65b43d5e3d494977f53542be3c21295f8c5ec"
+  },
+  "formal_identity_required": {
+    "environment_id": null,
+    "launcher_digest": null,
+    "adapter_digest": null,
+    "broker_digest": null,
+    "auditor_key_id": null,
+    "public_key_registry": null,
+    "issued_at": null,
+    "expires_at": null,
+    "signed_audit_path": null
+  },
+  "qualification_gaps": {
+    "launcher_process_ceiling": {
+      "local_result": "FAIL",
+      "required": "Independently reproduce and enforce the original active process ceiling across the actual launcher tree and all attempts."
+    },
+    "output_hard_quota": {
+      "local_result": "NOT_RUN",
+      "required": "Verify positive and negative hard storage cases on an isolated quota-backed output and bind its policy and runtime identity."
+    },
+    "file_symlink": {
+      "local_result": "NOT_RUN",
+      "required": "Use an authorized fixture and verify both link creation and denial on the actual launcher."
+    },
+    "network_namespace": {
+      "local_result": "PARTIAL",
+      "required": "Verify public IPv6, DNS, private/host paths and the original namespace and exclusive broker boundaries on the actual launcher."
+    },
+    "additional_boundaries": {
+      "local_result": "NOT_RUN",
+      "required": "Verify both arm/evaluator read boundaries, home isolation/reset, worker teardown and authenticated audit of all hard limits."
+    },
+    "provider": {
+      "local_result": "NOT_RUN",
+      "required": "Bind exact model/settings, original budgets, broker mediation and provider cancellation."
+    }
+  },
+  "verifier": "src/benchmark/ab.mjs#verifyExecutorAudit",
+  "formal_audit_requirements": [
+    "Independently enroll the public verification key and bind the production environment ID out of band.",
+    "Freeze the exact launcher, adapter, broker, source and evidence bytes, including model/settings and original limits.",
+    "Issue the executor-audit-1 FORMAL_EXECUTOR_AUDIT using the existing canonical serialization, independently sign it and verify its expiry and the current executor identity."
+  ],
+  "formal_status": "BLOCKED",
+  "formal_trials": 0,
+  "model_calls": 0
+}
