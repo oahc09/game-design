@@ -94,6 +94,8 @@ const differenceRows = output.querySelector('tbody');
 const exportButtons = document.getElementById('comparison-export');
 let selectedComparison;
 const importedReports = new Map();
+const fingerprints = new Map();
+const storageKey = "game-design/browser-imports/v1:" + location.pathname;
 const ms = value => value === null ? '未测' : value + ' ms';
 const displayError = error => error.replace(new RegExp(String.fromCharCode(27, 92, 91) + '[0-?]*[ -/]*[@-~]', 'g'), '');
 
@@ -136,6 +138,50 @@ document.getElementById('export-html').addEventListener('click', () => {
 });
 
 const importStatus = document.getElementById('import-status');
+function addImportedReport(name, report) {
+  if (typeof name !== 'string' || !name) throw new Error('报告文件名无效');
+  const scenarios = orderedBrowserScenarios(report).map(({game, scene, title, status, duration_ms, error}) =>
+    ({game, scene, title, status, duration_ms, error}));
+  const saved = {
+    schema_version: 1,
+    status: report.status,
+    started_at: typeof report.started_at === 'string' ? report.started_at : null,
+    results: scenarios.map(({game, scene, status, duration_ms, error}) => ({game, scene, status, duration_ms, error})),
+  };
+  const fingerprint = JSON.stringify(saved);
+  const existing = fingerprints.get(fingerprint);
+  if (existing) return {value: existing, duplicate: true};
+
+  const index = importedReports.size + 1;
+  const value = 'local-' + index;
+  importedReports.set(value, {info: {path: name, status: saved.status}, scenarios, saved});
+  fingerprints.set(fingerprint, value);
+  for (const choice of [form.elements.before, form.elements.after]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = name + '（本地导入 ' + index + '）';
+    choice.add(option);
+  }
+  return {value, duplicate: false};
+}
+
+function restoreImports() {
+  const entries = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
+  if (!Array.isArray(entries)) throw new Error('导入存储格式无效');
+  for (const entry of entries) addImportedReport(entry.name, entry.report);
+}
+
+function saveImports() {
+  const entries = Array.from(importedReports.values(), ({info, saved}) => ({name: info.path, report: saved}));
+  localStorage.setItem(storageKey, JSON.stringify(entries));
+}
+
+try {
+  restoreImports();
+  if (importedReports.size) importStatus.textContent = '已恢复 ' + importedReports.size + ' 份本地导入报告';
+} catch {
+  importStatus.textContent = '无法读取本地导入记录，可重新导入并在当前页面使用';
+}
 function reportFor(choice) {
   const imported = importedReports.get(choice.value);
   if (imported) return imported;
@@ -152,20 +198,26 @@ for (const input of document.querySelectorAll('#report-import input[type=file]')
     if (!file) return;
     try {
       const report = JSON.parse(await file.text());
-      const scenarios = orderedBrowserScenarios(report);
       if (input.files[0] !== file) return;
-      const index = importedReports.size + 1;
-      const value = 'local-' + index;
-      importedReports.set(value, {info: {path: file.name, status: report.status}, scenarios});
-      for (const choice of [form.elements.before, form.elements.after]) {
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = file.name + '（本地导入 ' + index + '）';
-        choice.add(option);
+      let persisted = true;
+      try {
+        restoreImports();
+      } catch {
+        persisted = false;
+      }
+      const {value, duplicate} = addImportedReport(file.name, report);
+      if (persisted) {
+        try {
+          saveImports();
+        } catch {
+          persisted = false;
+        }
       }
       form.elements[input.dataset.target].value = value;
       resetComparison();
-      importStatus.textContent = '已导入 ' + file.name + ' 并选为' + (input.dataset.target === 'before' ? '基线' : '当前报告');
+      const role = input.dataset.target === 'before' ? '基线' : '当前报告';
+      importStatus.textContent = (duplicate ? '已复用重复报告 ' : '已导入 ') + file.name + ' 并选为' + role
+        + (persisted ? '，已保存在本浏览器' : '，无法保存，仅在当前页面可用');
     } catch (error) {
       if (input.files[0] === file) importStatus.textContent = '无法导入 ' + file.name + '：' + error.message;
     } finally {
