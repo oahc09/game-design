@@ -525,6 +525,8 @@ const historyViewer = document.getElementById('restore-history-viewer');
 const historyViewerFilters = document.getElementById('restore-history-viewer-filters');
 const historyViewerResults = document.getElementById('restore-history-viewer-results');
 const historyViewerKey = 'game-design/browser-restore-history-view/v1:' + location.pathname;
+const historyViewChoice = document.getElementById('restore-history-view-choice');
+let historyViews = [];
 let historyView = null;
 
 function validViewedBatches(batches) {
@@ -538,24 +540,45 @@ function validViewedBatches(batches) {
 
 function showHistoryView(view) {
   historyView = view;
+  historyViewChoice.replaceChildren();
+  for (const [index, entry] of historyViews.entries()) {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = (index + 1) + ' · ' + entry.name;
+    historyViewChoice.add(option);
+  }
   historyViewerFilters.reset();
+  historyViewer.hidden = !view;
+  if (!view) {
+    historyViewerResults.replaceChildren();
+    return;
+  }
+  historyViewChoice.value = String(historyViews.indexOf(view));
   for (const field of historyViewerFilters.elements) {
     const value = view.filters?.[field.name];
     if (typeof value === 'string') field.value = value;
   }
-  historyViewer.hidden = false;
   renderViewedBatches();
-  historyFileStatus.textContent = '正在查看 ' + view.name;
 }
 
-function saveHistoryView() {
-  historyView.filters = Object.fromEntries(new FormData(historyViewerFilters));
+function writeHistoryViews(views, selected) {
+  if (!views.length) localStorage.removeItem(historyViewerKey);
+  else localStorage.setItem(historyViewerKey, JSON.stringify({views, selected: views.indexOf(selected)}));
+}
+
+function saveHistoryViews(message) {
   try {
-    localStorage.setItem(historyViewerKey, JSON.stringify(historyView));
-    historyFileStatus.textContent = '正在查看 ' + historyView.name;
+    writeHistoryViews(historyViews, historyView);
+    if (message) historyFileStatus.textContent = message;
   } catch {
-    historyFileStatus.textContent = '浏览器无法保存查看记录，当前仍可查看 ' + historyView.name;
+    historyFileStatus.textContent = [message, '浏览器无法保存查看记录，刷新后可能丢失本次更改'].filter(Boolean).join(' · ');
   }
+}
+
+function historyViewFingerprint(batches) {
+  return JSON.stringify(batches.map(batch => [
+    batch.id, batch.number, batch.started_at, batch.restored, batch.skipped, batch.undone_count, batch.undone_at,
+  ]));
 }
 
 function renderViewedBatches() {
@@ -575,53 +598,98 @@ function renderViewedBatches() {
 }
 
 historyViewerFilters.addEventListener('input', () => {
+  if (!historyView) return;
+  historyView.filters = Object.fromEntries(new FormData(historyViewerFilters));
   renderViewedBatches();
-  saveHistoryView();
+  saveHistoryViews();
 });
 historyViewerFilters.addEventListener('submit', event => event.preventDefault());
+historyViewChoice.addEventListener('change', () => {
+  showHistoryView(historyViews[Number(historyViewChoice.value)]);
+  saveHistoryViews('正在查看 ' + historyView.name);
+});
 historyFile.addEventListener('change', async () => {
-  const file = historyFile.files[0];
-  if (!file) return;
-  try {
-    const report = JSON.parse(await file.text());
-    if (historyFile.files[0] !== file) return;
-    if (report?.kind !== 'browser-report-restore-history' || report.schema_version !== 1
-      || !validViewedBatches(report.batches)) {
-      throw new Error('需要版本 1 的恢复历史导出文件');
+  const files = [...historyFile.files];
+  if (!files.length) return;
+  const results = await Promise.all(files.map(async file => {
+    try {
+      const report = JSON.parse(await file.text());
+      if (report?.kind !== 'browser-report-restore-history' || report.schema_version !== 1
+        || !validViewedBatches(report.batches)) {
+        throw new Error('需要版本 1 的恢复历史导出文件');
+      }
+      return {name: file.name, batches: report.batches};
+    } catch {
+      return {name: file.name};
     }
-    showHistoryView({name: file.name, batches: report.batches});
-    saveHistoryView();
-  } catch (error) {
-    if (historyFile.files[0] === file) historyFileStatus.textContent = '无法打开 ' + file.name + ' · ' + error.message;
-  } finally {
-    if (historyFile.files[0] === file) historyFile.value = '';
+  }));
+  if (historyFile.files[0] !== files[0]) return;
+  historyFile.value = '';
+
+  const known = new Map(historyViews.map(view => [historyViewFingerprint(view.batches), view]));
+  let selected;
+  let added = 0;
+  let duplicates = 0;
+  const invalid = [];
+  for (const view of results) {
+    if (!view.batches) {
+      invalid.push(view.name);
+      continue;
+    }
+    const fingerprint = historyViewFingerprint(view.batches);
+    const existing = known.get(fingerprint);
+    if (existing) {
+      duplicates++;
+      selected ??= existing;
+      continue;
+    }
+    known.set(fingerprint, view);
+    historyViews.push(view);
+    added++;
+    selected = view;
+  }
+  const messages = [];
+  if (added) messages.push('已导入 ' + added + ' 份');
+  if (duplicates) messages.push('已跳过 ' + duplicates + ' 份重复记录');
+  if (invalid.length) messages.push('无法打开 ' + invalid.join('、') + '，请选择版本 1 的恢复历史 JSON');
+  if (selected) {
+    showHistoryView(selected);
+    saveHistoryViews(messages.join(' · '));
+  } else {
+    historyFileStatus.textContent = messages.join(' · ');
   }
 });
 
 document.getElementById('close-restore-history-view').addEventListener('click', () => {
+  const index = historyViews.indexOf(historyView);
+  const remaining = historyViews.filter(view => view !== historyView);
+  const next = remaining[index] ?? remaining.at(-1) ?? null;
   try {
-    localStorage.removeItem(historyViewerKey);
+    writeHistoryViews(remaining, next);
   } catch {
-    historyFileStatus.textContent = '浏览器无法清除查看记录';
+    historyFileStatus.textContent = '浏览器无法移除查看记录';
     return;
   }
-  historyFile.value = '';
-  historyView = null;
-  historyViewer.hidden = true;
-  historyViewerFilters.reset();
-  historyViewerResults.replaceChildren();
-  historyFileStatus.textContent = '已清除查看记录';
-  historyFile.focus();
+  historyFileStatus.textContent = '已移除 ' + historyView.name;
+  historyViews = remaining;
+  showHistoryView(next);
+  (next ? historyViewChoice : historyFile).focus();
 });
 
 try {
   const saved = JSON.parse(localStorage.getItem(historyViewerKey));
   if (saved !== null) {
-    if (typeof saved?.name !== 'string' || !validViewedBatches(saved.batches)) throw new Error();
-    showHistoryView(saved);
+    const views = Array.isArray(saved?.views) ? saved.views : [saved];
+    if (!views.every(view => typeof view?.name === 'string' && validViewedBatches(view.batches))) throw new Error();
+    historyViews = views;
+    const selected = views[saved.selected] ?? views[0];
+    if (selected) {
+      showHistoryView(selected);
+      historyFileStatus.textContent = '正在查看 ' + selected.name;
+    }
   }
 } catch {
-  historyFileStatus.textContent = '无法读取上次的查看记录，可重新打开 JSON';
+  historyFileStatus.textContent = '无法读取查看记录，可重新导入 JSON';
 }
 
 batchSearch.addEventListener('input', () => renderRestoreHistory());
@@ -865,7 +933,9 @@ a:focus-visible { outline: 3px solid #307257; }
 #restore-result li { overflow-wrap: anywhere; }
 #restore-history label, #restore-history-file-panel label { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
 #restore-history select, #restore-history input, #restore-history-file-panel input, #restore-history-file-panel select { min-width: 0; max-width: 100%; font: inherit; }
-#batch-filters { margin: 8px 0; }
+#batch-filters, #restore-history-viewer-filters { margin: 8px 0; }
+#restore-history-view-choice { width: min(100%, 28rem); }
+#restore-history-file-status { overflow-wrap: anywhere; }
 .restore-export-batch { background: #fcfefa; border: 1px solid #d4e2d7; border-radius: 6px; padding: 12px; margin-top: 12px; overflow-wrap: anywhere; }
 .restore-export-batch h2 { margin-top: 0; }
 #restore-preview-items label { display: flex; gap: 6px; align-items: start; padding: 4px 0; overflow-wrap: anywhere; }
@@ -949,10 +1019,13 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 </div></fieldset>
 <fieldset id="restore-history-file-panel">
 <legend>查看导出的恢复历史</legend>
-<label>导入恢复历史 JSON<input type="file" id="restore-history-file" accept=".json,application/json"></label>
+<label>导入恢复历史 JSON<input type="file" id="restore-history-file" accept=".json,application/json" multiple></label>
 <p id="restore-history-file-status" role="status"></p>
 <div id="restore-history-viewer" hidden>
-<button type="button" id="close-restore-history-view">关闭并清除查看记录</button>
+<div class="import-actions">
+<label>查看记录<select id="restore-history-view-choice"></select></label>
+<button type="button" id="close-restore-history-view">移除所选查看记录</button>
+</div>
 <form id="restore-history-viewer-filters" class="import-actions" aria-label="导入的恢复历史筛选">
 <label>搜索报告名<input name="report_name" type="search"></label>
 <label>开始日期（UTC）<input name="date_from_utc" type="date"></label>
