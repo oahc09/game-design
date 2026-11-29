@@ -28,11 +28,13 @@
 
 ## 复跑浏览器验收
 
-先运行 `node tools/serve.mjs`，再用另一个终端从仓库根目录执行：
+在仓库根目录执行：
 
 ```powershell
-node extensions/verify-browser.mjs
+node extensions/run-browser-check.mjs
 ```
+
+入口会在临时回环端口启动试玩服务，逐项打印八个场景的 `PASS`、`FAIL` 或 `NOT_RUN`，退出时关闭本次启动的服务。存在失败或未运行项时返回非零状态码。
 
 脚本使用 Playwright 1.62.1 和 Chromium。若当前 Node 环境没有 Playwright，可在本机临时安装。以下命令不改项目依赖声明和锁文件：
 
@@ -41,6 +43,6 @@ npm install --no-save --package-lock=false playwright@1.62.1
 npx playwright install chromium
 ```
 
-默认服务地址为 `http://127.0.0.1:8173`，可传入其他端口，例如 `node extensions/verify-browser.mjs http://127.0.0.1:8215`。已有 Playwright 和 Chromium 的环境可以直接运行，也可通过 `GD_BROWSER_EXECUTABLE` 指定本机浏览器。
+已有 Playwright 和 Chromium 的环境可以直接运行，也可通过 `GD_BROWSER_EXECUTABLE` 指定本机浏览器。若要验收一个已经运行的试玩服务，使用 `node extensions/verify-browser.mjs http://127.0.0.1:8215`。
 
 验收覆盖八个场景的首页入口、场景切换、浏览器真实输入、终局、重开和返回首页。平台跳跃检查坠落恢复和抵达终点，卡牌检查交接隐藏手牌和致胜，水排序与塔防检查胜负两条路线。使用现有帧推进接口控制时间，所有玩法操作通过实际点击和按键完成。任何断言或页面错误都会使脚本退出失败。

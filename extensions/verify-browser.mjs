@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 
-const {chromium} = createRequire(import.meta.url)('playwright');
-const root = new URL('/extensions/', process.argv[2] ?? 'http://127.0.0.1:8173');
-const lobby = new URL('index.html', root).href;
-const browser = await chromium.launch({executablePath: process.env.GD_BROWSER_EXECUTABLE || undefined});
 const restartButton = {name: '重开', exact: true};
 
 const games = [
@@ -132,57 +130,105 @@ async function towerDefense(page, scene, reset) {
   assert.equal(won.nextSpawn, scene === 'challenge' ? 6 : 4);
 }
 
-try {
-  for (const {id, name, play} of games) {
-    const page = await browser.newPage({viewport: {width: 1000, height: 850}});
+const scenes = [['original', '原场景'], ['challenge', '挑战']];
+const scenarioUrl = (root, id, scene) =>
+  new URL(id + '/play.html' + (scene === 'challenge' ? '?scene=challenge' : ''), root).href;
+
+async function verifyScenario(browser, root, {id, name, play}, scene) {
+  const lobby = new URL('index.html', root).href;
+  const page = await browser.newPage({viewport: {width: 1000, height: 850}});
+  try {
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(5000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-    page.on('response', response => { if (response.status() >= 400) errors.push(response.url()); });
+    page.on('response', response => {
+      if (response.status() >= 400) errors.push(response.status() + ' ' + response.url());
+    });
+
     const startingTime = new Date('2026-01-01T12:00:00Z');
     await page.clock.install({time: startingTime});
     await page.clock.pauseAt(startingTime.getTime() + 1000);
+    await page.goto(lobby);
+    const menu = page.getByRole('navigation', {name: '试玩入口'});
+    assert.equal(await menu.getByRole('link').count(), 8);
+    await menu.getByRole('link', {name: scene === 'original' ? name + '原场景' : new RegExp('^' + name + '挑战')}).click();
+    const url = scenarioUrl(root, id, scene);
+    await page.waitForURL(url);
+    const initial = await snapshot(page);
+    assert.equal(initial.scene, scene);
+    assert.equal(initial.tick, 0);
 
-    const launch = async scene => {
-      await page.goto(lobby);
-      const menu = page.getByRole('navigation', {name: '试玩入口'});
-      assert.equal(await menu.getByRole('link').count(), 8);
-      await menu.getByRole('link', {name: scene === 'original' ? name + '原场景' : new RegExp('^' + name + '挑战')}).click();
-      const path = id + '/play.html' + (scene === 'challenge' ? '?scene=challenge' : '');
-      await page.waitForURL(new URL(path, root).href);
-      const initial = await snapshot(page);
-      assert.equal(initial.scene, scene);
-      assert.equal(initial.tick, 0);
-      return initial;
+    const reset = async () => {
+      await page.getByRole('button', restartButton).click();
+      assert.deepEqual(await snapshot(page), initial, name + ' ' + scene + ' restart');
+      assert.equal(page.url(), url);
     };
+    await play(page, scene, reset);
+    await reset();
 
-    for (const scene of ['original', 'challenge']) {
-      const initial = await launch(scene);
-      const reset = async () => {
-        const url = page.url();
-        await page.getByRole('button', restartButton).click();
-        assert.deepEqual(await snapshot(page), initial, name + ' ' + scene + ' restart');
-        assert.equal(page.url(), url);
-      };
-      await play(page, scene, reset);
-      await reset();
-      // Each local selector must load the other scenario with a fresh authoritative state.
-      const selector = page.getByRole('navigation', {name: '场景选择'});
-      const other = scene === 'original' ? 'challenge' : 'original';
-      await selector.getByRole('link', {name: other === 'original' ? '原场景' : /挑战/}).click();
-      const path = id + '/play.html' + (other === 'challenge' ? '?scene=challenge' : '');
-      await page.waitForURL(new URL(path, root).href);
-      const switched = await snapshot(page);
-      assert.equal(switched.scene, other);
-      assert.equal(switched.tick, 0);
-      await page.getByRole('link', {name: '返回试玩首页'}).click();
-      await page.waitForURL(lobby);
-    }
+    const selector = page.getByRole('navigation', {name: '场景选择'});
+    const other = scene === 'original' ? 'challenge' : 'original';
+    await selector.getByRole('link', {name: other === 'original' ? '原场景' : /挑战/}).click();
+    await page.waitForURL(scenarioUrl(root, id, other));
+    const switched = await snapshot(page);
+    assert.equal(switched.scene, other);
+    assert.equal(switched.tick, 0);
+    await page.getByRole('link', {name: '返回试玩首页'}).click();
+    await page.waitForURL(lobby);
     assert.deepEqual(errors, [], name + ': browser errors');
+  } finally {
     await page.close();
-    console.log(name + '：原场景与挑战的入口、切换、终局、重开通过');
   }
-} finally {
-  await browser.close();
+}
+
+export async function verifyBrowser(origin, {signal} = {}) {
+  const root = new URL('/extensions/', origin);
+  const results = [];
+  let browser, setupError;
+  const abort = () => { browser?.close().catch(() => {}); };
+  try {
+    if (!signal?.aborted) {
+      try {
+        const {chromium} = createRequire(import.meta.url)('playwright');
+        browser = await chromium.launch({
+          executablePath: process.env.GD_BROWSER_EXECUTABLE || undefined,
+          handleSIGINT: !signal, handleSIGTERM: !signal, handleSIGHUP: !signal,
+        });
+        signal?.addEventListener('abort', abort, {once: true});
+        if (signal?.aborted) abort();
+      } catch (error) {
+        setupError = error.message;
+      }
+    }
+    if (setupError) console.error('浏览器启动失败\n' + setupError);
+    for (const game of games) for (const [scene, label] of scenes) {
+      const result = {game: game.id, scene, status: 'NOT_RUN'};
+      if (browser && !signal?.aborted) {
+        try {
+          await verifyScenario(browser, root, game, scene);
+          result.status = 'PASS';
+        } catch (error) {
+          result.status = 'FAIL';
+          result.error = error.message;
+        }
+      }
+      results.push(result);
+      console.log(`[${result.status}] ${game.name} · ${label}`);
+      if (result.error) console.error(result.error);
+    }
+    const count = status => results.filter(result => result.status === status).length;
+    const passed = count('PASS');
+    console.log(`浏览器验收：${passed}/${results.length} 通过，${count('FAIL')} 失败，${count('NOT_RUN')} 未运行`);
+    return {passed, results};
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    await browser?.close();
+  }
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  const {passed, results} = await verifyBrowser(process.argv[2] ?? 'http://127.0.0.1:8173');
+  if (passed !== results.length) process.exitCode = 1;
 }
