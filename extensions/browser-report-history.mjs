@@ -526,6 +526,9 @@ const historyViewerFilters = document.getElementById('restore-history-viewer-fil
 const historyViewerResults = document.getElementById('restore-history-viewer-results');
 const historyViewerKey = 'game-design/browser-restore-history-view/v1:' + location.pathname;
 const historyViewChoice = document.getElementById('restore-history-view-choice');
+const historyViewBackup = document.getElementById('backup-restore-history-views');
+const historyViewRestore = document.getElementById('restore-history-view-backup');
+const historyViewBackupKind = 'browser-report-restore-view-backup';
 let historyViews = [];
 let historyView = null;
 
@@ -549,6 +552,7 @@ function showHistoryView(view) {
   }
   historyViewerFilters.reset();
   historyViewer.hidden = !view;
+  historyViewBackup.disabled = !historyViews.length;
   if (!view) {
     historyViewerResults.replaceChildren();
     return;
@@ -626,16 +630,20 @@ historyFile.addEventListener('change', async () => {
   if (historyFile.files[0] !== files[0]) return;
   historyFile.value = '';
 
+  const invalid = results.filter(view => !view.batches);
+  const {added, duplicates, selected} = mergeHistoryViews(results.filter(view => view.batches));
+  const messages = historyViewMessages('已导入', added, duplicates);
+  if (invalid.length) messages.push('无法打开 ' + invalid.map(view => view.name).join('、') + '，请选择版本 1 的恢复历史 JSON');
+  if (selected) saveHistoryViews(messages.join(' · '));
+  else historyFileStatus.textContent = messages.join(' · ');
+});
+
+function mergeHistoryViews(views) {
   const known = new Map(historyViews.map(view => [historyViewFingerprint(view.batches), view]));
   let selected;
   let added = 0;
   let duplicates = 0;
-  const invalid = [];
-  for (const view of results) {
-    if (!view.batches) {
-      invalid.push(view.name);
-      continue;
-    }
+  for (const view of views) {
     const fingerprint = historyViewFingerprint(view.batches);
     const existing = known.get(fingerprint);
     if (existing) {
@@ -648,15 +656,43 @@ historyFile.addEventListener('change', async () => {
     added++;
     selected = view;
   }
+  if (selected) showHistoryView(selected);
+  return {added, duplicates, selected};
+}
+
+function historyViewMessages(action, added, duplicates) {
   const messages = [];
-  if (added) messages.push('已导入 ' + added + ' 份');
+  if (added) messages.push(action + ' ' + added + ' 份');
   if (duplicates) messages.push('已跳过 ' + duplicates + ' 份重复记录');
-  if (invalid.length) messages.push('无法打开 ' + invalid.join('、') + '，请选择版本 1 的恢复历史 JSON');
-  if (selected) {
-    showHistoryView(selected);
-    saveHistoryViews(messages.join(' · '));
-  } else {
-    historyFileStatus.textContent = messages.join(' · ');
+  return messages;
+}
+
+historyViewBackup.addEventListener('click', () => {
+  const views = historyViews.map(({name, batches, filters = {}}) => ({name, batches, filters}));
+  const backup = {schema_version: 1, kind: historyViewBackupKind, views};
+  download(JSON.stringify(backup, null, 2) + String.fromCharCode(10),
+    'application/json;charset=utf-8', 'browser-restore-history-views-backup.json');
+});
+
+historyViewRestore.addEventListener('change', async () => {
+  const file = historyViewRestore.files[0];
+  if (!file) return;
+  try {
+    const backup = JSON.parse(await file.text());
+    if (historyViewRestore.files[0] !== file) return;
+    if (backup?.kind !== historyViewBackupKind || backup.schema_version !== 1 || !Array.isArray(backup.views)
+      || !backup.views.every(view => typeof view?.name === 'string' && validViewedBatches(view.batches)
+        && view.filters && typeof view.filters === 'object' && !Array.isArray(view.filters)
+        && Object.values(view.filters).every(value => typeof value === 'string'))) {
+      throw new Error('需要版本 1 的查看记录备份 JSON');
+    }
+    const {added, duplicates, selected} = mergeHistoryViews(backup.views);
+    if (selected) saveHistoryViews(historyViewMessages('已恢复', added, duplicates).join(' · '));
+    else historyFileStatus.textContent = '备份中没有查看记录';
+  } catch (error) {
+    if (historyViewRestore.files[0] === file) historyFileStatus.textContent = '无法恢复 ' + file.name + ' · ' + error.message;
+  } finally {
+    if (historyViewRestore.files[0] === file) historyViewRestore.value = '';
   }
 });
 
@@ -1019,7 +1055,11 @@ tr[hidden], #comparison-results[hidden], #comparison-export[hidden] { display: n
 </div></fieldset>
 <fieldset id="restore-history-file-panel">
 <legend>查看导出的恢复历史</legend>
+<div class="import-actions">
 <label>导入恢复历史 JSON<input type="file" id="restore-history-file" accept=".json,application/json" multiple></label>
+<button type="button" id="backup-restore-history-views" disabled>备份查看记录</button>
+<label>恢复查看记录备份<input type="file" id="restore-history-view-backup" accept=".json,application/json"></label>
+</div>
 <p id="restore-history-file-status" role="status"></p>
 <div id="restore-history-viewer" hidden>
 <div class="import-actions">
